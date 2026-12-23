@@ -4,6 +4,7 @@ from nicegui import ui
 
 from app.components.layout import page_layout
 from app.components.page_list import page_list_controls
+from app.components.sync_status import sync_status_label
 from app.config import Settings
 from app.wiki import FOLDER_TO_TYPE, TYPE_CONFIG, WIKI_FOLDERS, WikiStore
 
@@ -27,6 +28,7 @@ def register(store: WikiStore, settings: Settings) -> None:
                 "color: var(--text-muted); font-size: 0.75rem; letter-spacing: 0.14em; "
                 "text-transform: uppercase; margin-top: -0.25rem"
             )
+            sync_status_label(store.last_synced)
 
             # Folder cards
             with ui.row().classes("w-full gap-4 flex-wrap"):

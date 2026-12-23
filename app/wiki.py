@@ -7,6 +7,7 @@ import re
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -14,6 +15,9 @@ logger = logging.getLogger(__name__)
 import frontmatter
 
 WIKI_FOLDERS = ("entities", "concepts", "sources", "comparisons", "syntheses")
+
+# Written by sync-wiki.sh and sent along with the pages.
+SYNC_STAMP = ".last-sync"
 
 WIKILINK_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 
@@ -83,6 +87,7 @@ class WikiStore:
         self._all_pages: list[WikiPage] = []
         self._all_tags: list[str] = []
         self._stats: WikiStats | None = None
+        self.last_synced: datetime | None = None
         self._swap_lock = threading.Lock()
 
     def replace_state_from(self, other: WikiStore) -> None:
@@ -97,6 +102,7 @@ class WikiStore:
             self._all_pages = other._all_pages
             self._all_tags = other._all_tags
             self._stats = other._stats
+            self.last_synced = other.last_synced
 
     def load(self) -> None:
         self.pages.clear()
@@ -117,6 +123,19 @@ class WikiStore:
 
         self._compute_backlinks(backlink_sets)
         self._precompute_indexes()
+        self.last_synced = self._read_sync_stamp()
+
+    def _read_sync_stamp(self) -> datetime | None:
+        """None when unknown: no stamp (local dev), or one we cannot trust."""
+        path = self.wiki_path / SYNC_STAMP
+        if not path.is_file():
+            return None
+        try:
+            stamp = datetime.fromisoformat(path.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError) as e:
+            logger.warning("Unreadable sync stamp %s: %s", path, e)
+            return None
+        return stamp if stamp.tzinfo else None
 
     def _parse_file(self, path: Path, folder_name: str) -> WikiPage | None:
         try:
