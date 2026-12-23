@@ -137,6 +137,12 @@ main { padding: 3rem 1.5rem 5rem; }
 .sorts a { color: var(--muted); padding: .3rem 0; }
 .sorts a:hover, .sorts a[aria-current] { color: var(--text); }
 .sorts a[aria-current] { box-shadow: inset 0 -2px var(--accent); }
+.sorts .direction { margin-left: auto; color: var(--text); }
+.views { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.5rem 0 1rem; }
+.views a { padding: .5rem .9rem; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 2px; }
+.views a:hover, .views a[aria-current] { color: var(--text); border-color: var(--accent); }
+.views .number { color: var(--text); font-weight: 700; }
+.note { margin: .15rem 0 0; font-size: .88rem; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
 .tags-active { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: 1rem; }
 .tag.active { color: var(--text); border-color: var(--accent); }
 .listing .more { margin: .5rem 0 1rem; font-size: .95rem; }
@@ -147,11 +153,11 @@ main { padding: 3rem 1.5rem 5rem; }
   border: 1px solid var(--line); border-radius: 2px; min-width: 0; }
 .rows, .results { list-style: none; margin: 0; padding: 0; }
 .rows li { display: flex; justify-content: space-between; align-items: baseline; gap: .1rem 1.5rem; padding: .65rem 0; border-bottom: 1px solid var(--line); }
-.rows li > a { color: var(--text); overflow-wrap: anywhere; }
-.rows li > a:hover { color: var(--accent-hover); }
+.rows li a { color: var(--text); overflow-wrap: anywhere; }
+.rows li a:hover { color: var(--accent-hover); }
 .rows .meta { flex-shrink: 0; justify-content: flex-end; }
 .results li { padding: 1.1rem 0; border-bottom: 1px solid var(--line); }
-.results .type { display: block; font-size: .8rem; }
+.results .meta { justify-content: flex-start; font-size: .8rem; }
 .results a { font: 700 1.15rem/1.35 var(--serif); }
 .results p { margin: .3rem 0 0; font-size: .92rem; line-height: 1.5; color: var(--muted); }
 .pager { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin-top: 1.5rem; font-size: .95rem; }

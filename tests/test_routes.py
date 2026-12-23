@@ -11,6 +11,7 @@ from tests.conftest import write_page
 @pytest.mark.parametrize("path", [
     "/", "/pages", "/search", "/search?q=tea", "/help", "/wiki/concepts", "/wiki/syntheses",
     "/wiki/sources/tea-book", "/pages?sort=nonsense&page=abc", "/pages?page=999",
+    "/library", "/library?show=full", "/library?show=nonsense&sort=nonsense&page=9",
 ])
 def test_pages_answer_with_one_complete_document(client: TestClient, path: str) -> None:
     r = client.get(path)

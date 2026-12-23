@@ -8,7 +8,8 @@ from starlette.responses import HTMLResponse
 
 from app.components.cards import page_card
 from app.components.layout import render_page
-from app.components.page_list import SORT_KEYS, page_list
+from app.components.page_list import PAGE_SORTS, by_title, page_list
+from app.components.sorting import Sorting
 from app.components.sync_status import sync_status_line
 from app.config import Settings
 from app.wiki import FOLDER_TO_TYPE, WIKI_FOLDERS, WikiStore
@@ -28,7 +29,8 @@ def register(app: FastHTML, store: WikiStore, settings: Settings) -> None:
     @app.get("/")
     def home_page(request: Request) -> HTMLResponse:
         stats = store.get_stats()
-        newest = sorted(store.get_folder_pages("sources"), key=SORT_KEYS["updated"])
+        newest = Sorting(PAGE_SORTS, "updated", False).apply(
+            store.get_folder_pages("sources"), by_title)
         return render_page(
             request, "Home",
             Div(
@@ -36,6 +38,8 @@ def register(app: FastHTML, store: WikiStore, settings: Settings) -> None:
                 P(A(f"{stats.total_pages} pages", href="/pages"),
                   f", connected by {stats.total_links} links."),
                 sync_status_line(store.last_synced),
+                P("Waiting in the Library: ",
+                  A(f"{len(store.library.waiting)} documents", href="/library")) if store.library else None,
                 Div(*(A(Span(f.title(), cls=f"type type-{FOLDER_TO_TYPE[f]}"),
                         Span(str(stats.counts.get(f, 0)), cls="number"),
                         Span(_ABOUT[f], cls="about"), href=f"/wiki/{f}", cls="folder")

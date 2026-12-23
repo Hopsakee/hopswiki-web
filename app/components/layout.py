@@ -41,6 +41,7 @@ def _header(path: str, query: str) -> Header:
             action="/search", role="search", cls="header-search",
         ),
         Nav(*(item(f.title(), f"/wiki/{f}") for f in WIKI_FOLDERS), item("All", "/pages"),
+            item("Library", "/library"),
             item("Help", "/help"),
             aria_label="Main"),
         Button("Light", id="theme-toggle", type="button", cls="quiet"),

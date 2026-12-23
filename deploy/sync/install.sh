@@ -14,7 +14,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 if [ "${1:-}" = "--remove" ]; then
-  rm -f "$PLIST" "$CONF_DIR/sync-wiki.sh"
+  rm -f "$PLIST" "$CONF_DIR/sync-wiki.sh" "$CONF_DIR/library-list.py"
   echo "removed"; exit 0
 fi
 
@@ -22,7 +22,7 @@ for f in id_ed25519 known_hosts; do
   [ -s "$CONF_DIR/$f" ] || { echo "missing $CONF_DIR/$f" >&2; exit 1; }
 done
 mkdir -p "$LOG_DIR"
-install -m 755 "$REPO/sync-wiki.sh" "$CONF_DIR/sync-wiki.sh"
+install -m 755 "$REPO/sync-wiki.sh" "$REPO/library-list.py" "$CONF_DIR/"
 
 # 04:30 follows the nightly wiki ingest. RunAtLoad catches up after a login,
 # because launchd skips runs that were due while the Mac was off.

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
-from fasthtml.common import A, Div, FastHTML, H1, Li, P, Ul
+from fasthtml.common import A, Div, FastHTML, H1, Li, P, Span, Ul
 from starlette.requests import Request
 from starlette.responses import HTMLResponse
 
-from app.components.cards import type_label
+from app.components.cards import nice_date, type_label
 from app.components.layout import render_page
 from app.components.pagination import page_number, paginate, pagination_controls
 from app.config import Settings
@@ -18,7 +18,11 @@ _MIN_LENGTH = 2
 
 
 def _result(page: WikiPage) -> Li:
-    return Li(type_label(page), A(page.title, href=page.url), P(page.snippet))
+    return Li(
+        Span(type_label(page),
+             Span(f"Updated {nice_date(page.updated)}") if page.updated else None, cls="meta"),
+        A(page.title, href=page.url), P(page.snippet),
+    )
 
 
 def register(app: FastHTML, store: WikiStore, settings: Settings) -> None:

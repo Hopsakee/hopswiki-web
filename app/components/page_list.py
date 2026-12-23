@@ -10,33 +10,26 @@ from starlette.requests import Request
 
 from app.components.cards import nice_date, type_label
 from app.components.pagination import page_number, paginate, pagination_controls
+from app.components.sorting import Sorting, SortOption, date_key
 from app.wiki import WikiPage
 
-SORT_OPTIONS = {
-    "name": "Name",
-    "updated": "Recently updated",
-    "backlinks": "Most linked to",
-    "outlinks": "Most links out",
-    "total_links": "Most links in total",
-}
-
-# Every key ends in `p.slug` so the order is total. Two pages can share a title,
-# and a tie that resolves differently would show an item twice, or not at all.
-SORT_KEYS = {
-    "name": lambda p: (p._title_lower, p.slug),
-    "updated": lambda p: (_newest_first(p.updated), p._title_lower, p.slug),
-    "backlinks": lambda p: (-len(p.backlinks), p._title_lower, p.slug),
-    "outlinks": lambda p: (-len(p.outlinks), p._title_lower, p.slug),
-    "total_links": lambda p: (
-        -(len(p.backlinks) + len(p.outlinks)), p._title_lower, p.slug
-    ),
+PAGE_SORTS = {
+    "name": SortOption("Name", lambda p: p._title_lower, "A to Z", "Z to A"),
+    "updated": SortOption("Last updated", lambda p: date_key(p.updated),
+                          "oldest first", "newest first", descending=True),
+    "backlinks": SortOption("Links in", lambda p: len(p.backlinks),
+                            "fewest first", "most first", descending=True),
+    "outlinks": SortOption("Links out", lambda p: len(p.outlinks),
+                           "fewest first", "most first", descending=True),
+    "total_links": SortOption("All links", lambda p: len(p.backlinks) + len(p.outlinks),
+                              "fewest first", "most first", descending=True),
 }
 _COMMON_TAGS = 40
 
 
-def _newest_first(date: str) -> int:
-    digits = date[:10].replace("-", "")
-    return -int(digits) if digits.isascii() and digits.isdigit() else 0
+def by_title(page: WikiPage) -> tuple[str, str]:
+    """Order for ties. Two pages can share a title, so the URL decides last."""
+    return page._title_lower, page.url
 
 
 def _row(page: WikiPage, show_type: bool) -> Li:
@@ -51,32 +44,23 @@ def _row(page: WikiPage, show_type: bool) -> Li:
 
 def page_list(request: Request, pages: list[WikiPage], *, show_type: bool = True) -> Div:
     params = request.query_params
-    sort = params.get("sort", "name")
-    if sort not in SORT_KEYS:
-        sort = "name"
+    sorting = Sorting.from_request(request, PAGE_SORTS)
     tags = sorted({t.strip() for t in params.getlist("tag") if t.strip()})
 
-    def url(*, sort: str = sort, tags: list[str] = tags, page: int = 1) -> str:
-        query = [("tag", t) for t in tags]
-        if sort != "name":
-            query.append(("sort", sort))
+    def url(*, sorting: Sorting = sorting, tags: list[str] = tags, page: int = 1) -> str:
+        query = [*(("tag", t) for t in tags), *sorting.params()]
         if page > 1:
             query.append(("page", str(page)))
         return f"{request.url.path}?{urlencode(query)}" if query else request.url.path
 
     wanted = set(tags)
     found = [p for p in pages if wanted <= set(p.tags)]
-    window = paginate(sorted(found, key=SORT_KEYS[sort]), page_number(params.get("page")))
+    window = paginate(sorting.apply(found, by_title), page_number(params.get("page")))
     counts = Counter(t for p in found for t in set(p.tags) if t not in wanted)
     common = sorted(counts.items(), key=lambda c: (-c[1], c[0]))[:_COMMON_TAGS]
 
     return Div(
-        Div(
-            Span("Sort by", cls="label"),
-            *(A(label, href=url(sort=key), aria_current="true" if key == sort else None)
-              for key, label in SORT_OPTIONS.items()),
-            cls="sorts",
-        ),
+        sorting.bar(lambda s: url(sorting=s)),
         Div(
             Span("Tagged", cls="label"),
             *(A(t, Span(" ×", aria_hidden="true"), href=url(tags=[x for x in tags if x != t]),
@@ -89,7 +73,7 @@ def page_list(request: Request, pages: list[WikiPage], *, show_type: bool = True
                 cls="tags"),
             Form(
                 *(Input(type="hidden", name="tag", value=t) for t in tags),
-                Input(type="hidden", name="sort", value=sort) if sort != "name" else None,
+                *(Input(type="hidden", name=k, value=v) for k, v in sorting.params()),
                 Label("Another tag", fr="tag-input"),
                 Input(id="tag-input", name="tag", type="text", autocomplete="off", autocapitalize="off"),
                 action=request.url.path, cls="tag-form",

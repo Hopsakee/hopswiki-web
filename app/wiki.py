@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 import frontmatter
 
+from app.library import LibraryList, nice_kind, read_library_list
 from app.search import SearchResults, fold, search_pages
 
 WIKI_FOLDERS = ("entities", "concepts", "sources", "comparisons", "syntheses")
@@ -52,10 +53,13 @@ def _make_snippet(content: str, max_len: int = 200) -> str:
     return text[:max_len].rsplit(" ", 1)[0] + "…" if len(text) > max_len else text
 
 
+def _block(meta: dict[str, object], name: str) -> dict[str, object]:
+    block = meta.get(name)
+    return block if isinstance(block, dict) else {}
+
+
 def _authors(meta: dict[str, object]) -> list[str]:
-    bibliography = meta.get("bibliography")
-    if not isinstance(bibliography, dict):
-        return []
+    bibliography = _block(meta, "bibliography")
     authors = bibliography.get("authors") or []
     if not isinstance(authors, list):
         authors = [authors]
@@ -74,6 +78,9 @@ class WikiPage:
     sources: list[str]
     content: str
     snippet: str = ""
+    kind: str = ""  # book, podcast ...
+    coverage: str = "unknown"  # full, partial or unknown: how much was read
+    coverage_note: str = ""
     outlinks: list[str] = field(default_factory=list)
     backlinks: list[str] = field(default_factory=list)
     _title_lower: str = ""
@@ -108,6 +115,7 @@ class WikiStore:
         self._tag_pages: dict[str, list[WikiPage]] = {}
         self._stats: WikiStats | None = None
         self.last_synced: datetime | None = None
+        self.library: LibraryList | None = None
         self._swap_lock = threading.Lock()
 
     def replace_state_from(self, other: WikiStore) -> None:
@@ -125,6 +133,7 @@ class WikiStore:
             self._tag_pages = other._tag_pages
             self._stats = other._stats
             self.last_synced = other.last_synced
+            self.library = other.library
 
     def load(self) -> None:
         self.pages.clear()
@@ -148,6 +157,7 @@ class WikiStore:
         self._compute_backlinks(backlink_sets)
         self._precompute_indexes()
         self.last_synced = self._read_sync_stamp()
+        self.library = read_library_list(self.wiki_path)
 
     def _read_sync_stamp(self) -> datetime | None:
         """None when unknown: no stamp (local dev), or one we cannot trust."""
@@ -174,6 +184,9 @@ class WikiStore:
         content = post.content
         title = str(meta.get("title", slug.replace("-", " ").title()))
 
+        coverage = _block(meta, "coverage")
+        status = str(coverage.get("status", "")).lower()
+
         outlinks = [m[0].strip() for m in WIKILINK_RE.findall(content)]
 
         return WikiPage(
@@ -187,6 +200,9 @@ class WikiStore:
             sources=meta.get("sources", []) or [],
             content=content,
             snippet=_make_snippet(content),
+            kind=nice_kind(_block(meta, "bibliography").get("item_type")),
+            coverage=status if status in ("full", "partial") else "unknown",
+            coverage_note=str(coverage.get("reason") or ""),
             outlinks=outlinks,
             _title_lower=title.lower(),
             search_title=fold(title),

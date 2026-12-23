@@ -23,6 +23,8 @@ correctness. Do not deploy it for anyone other than yourself.
 - **Read next** — related pages below every article, ranked by shared links and tags
 - **Link previews** — point at a link to see what is behind it
 - **Backlinks + sources** — every page shows who links to it and what it is based on
+- **Library overview** — which documents are in the wiki, how completely they were read, and what still waits
+- **Reversible sorting** — every list by name, date or links, in both directions
 - **Ranked search** — titles first, then tags and authors, then body text; words in any order, the last one may be half typed
 - **Sort + tag filter** — by name, date or links; every view has its own URL
 - **Dark / light toggle** — preference persists across pages
@@ -98,9 +100,10 @@ hopswiki-web/
     ├── config.py            # Settings dataclass from env vars
     ├── wiki.py              # WikiStore: load, parse, index, backlinks
     ├── search.py            # Ranks search results
+    ├── library.py           # Reads the list of waiting documents
     ├── related.py           # Ranks related pages
     ├── reload.py            # POST /_reload
-    ├── pages/               # home + all pages, folder, page, search, help
+    ├── pages/               # home + all pages, folder, page, search, library, help
     ├── components/          # layout, cards, markdown, page_list, pagination
     └── static/              # app.css (theme) and app.js (extras)
 ```
