@@ -27,6 +27,7 @@ SSH_KEY="${SSH_KEY:-$CONF_DIR/id_ed25519}"
 SSH_PORT="${SSH_PORT:-22}"
 KEYCHAIN="${KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
 COUNT_FILE="$CONF_DIR/last-count"
+STAMP_FILE="$CONF_DIR/.last-sync"  # the web app shows this time
 
 SSH_CMD="/usr/bin/ssh -p $SSH_PORT -i $SSH_KEY -o IdentitiesOnly=yes -o UseKeychain=yes \
 -o AddKeysToAgent=no -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 \
@@ -82,9 +83,10 @@ if ! /usr/bin/perl -e 'alarm 15; exec @ARGV' /usr/bin/security show-keychain-inf
 fi
 
 log "syncing $count pages from $WIKI_SRC"
+date '+%Y-%m-%dT%H:%M:%S%z' > "$STAMP_FILE"
 # The gate fixes the target folder and only accepts exactly these flags.
 /usr/bin/rsync -rtz --delete --exclude='.obsidian/' --exclude='.DS_Store' \
-  -e "$SSH_CMD" "$WIKI_SRC" "$SERVER:." \
+  -e "$SSH_CMD" "$WIKI_SRC" "$STAMP_FILE" "$SERVER:." \
   || fail 4 "rsync failed, reload skipped" "Wiki niet bijgewerkt: het kopiëren naar de server is mislukt."
 
 $SSH_CMD "$SERVER" hopswiki-reload </dev/null \
