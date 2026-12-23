@@ -70,7 +70,13 @@ fail() {  # exit code, log line, message for the user
 [ -d "$WIKI_SRC" ] || fail 2 "source $WIKI_SRC does not exist" \
   "Wiki niet bijgewerkt: de bronmap is niet gevonden."
 
-WIKI_SRC="$(cd "$WIKI_SRC" && pwd)/"
+# An unreadable folder must stop here: an empty path would turn into "/".
+resolved="$(cd "$WIKI_SRC" 2>/dev/null && pwd)"
+if [ -z "$resolved" ] || [ "$resolved" = / ] || [ ! -d "$resolved/sources" ]; then
+  fail 2 "source $WIKI_SRC cannot be opened or is not a wiki" \
+    "Wiki niet bijgewerkt: de bronmap kan niet worden geopend of is geen wiki."
+fi
+WIKI_SRC="$resolved/"
 
 count="$(find "$WIKI_SRC" -type f -name '*.md' | wc -l | tr -d ' ')"
 last="$(cat "$COUNT_FILE" 2>/dev/null)"
