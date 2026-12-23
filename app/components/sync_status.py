@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from nicegui import ui
+from fasthtml.common import P
 
 # The sync runs daily; past this age a run was missed.
 STALE_AFTER = timedelta(hours=36)
@@ -27,9 +27,6 @@ def sync_status(last_synced: datetime | None, now: datetime) -> SyncStatus | Non
     return SyncStatus(f"Updated {when}", stale=False)
 
 
-def sync_status_label(last_synced: datetime | None) -> None:
+def sync_status_line(last_synced: datetime | None) -> P | None:
     status = sync_status(last_synced, datetime.now(timezone.utc))
-    if status is None:
-        return
-    color = "var(--accent)" if status.stale else "var(--text-muted)"
-    ui.label(status.text).style(f"color: {color}; font-size: 0.8rem; margin-top: -0.75rem")
+    return P(status.text, cls="synced stale" if status.stale else "synced") if status else None

@@ -1,212 +1,104 @@
-"""Shared sortable/filterable page list with collapsible tag filter."""
+"""Sortable, filterable list of pages. All state lives in the URL."""
 
 from __future__ import annotations
 
-from html import escape
+from collections import Counter
+from urllib.parse import urlencode
 
-from nicegui import ui
+from fasthtml.common import A, Details, Div, Form, Input, Label, Li, P, Span, Summary, Ul
+from starlette.requests import Request
 
-from app.components.badges import type_badge
-from app.components.pagination import paginate, pagination_controls
-from app.wiki import WikiPage, WikiStore
+from app.components.cards import nice_date, type_label
+from app.components.pagination import page_number, paginate, pagination_controls
+from app.wiki import WikiPage
 
 SORT_OPTIONS = {
     "name": "Name",
-    "backlinks": "In-links",
-    "outlinks": "Out-links",
-    "total_links": "Total links",
+    "updated": "Recently updated",
+    "backlinks": "Most linked to",
+    "outlinks": "Most links out",
+    "total_links": "Most links in total",
 }
 
-# Every key ends in `p.slug` so the order is total: two pages can share a title
-# (one pair does today), and a tie that resolves differently between two renders
-# would let an item jump across a window boundary — appearing twice, or not at all.
+# Every key ends in `p.slug` so the order is total. Two pages can share a title,
+# and a tie that resolves differently would show an item twice, or not at all.
 SORT_KEYS = {
     "name": lambda p: (p._title_lower, p.slug),
+    "updated": lambda p: (_newest_first(p.updated), p._title_lower, p.slug),
     "backlinks": lambda p: (-len(p.backlinks), p._title_lower, p.slug),
     "outlinks": lambda p: (-len(p.outlinks), p._title_lower, p.slug),
     "total_links": lambda p: (
         -(len(p.backlinks) + len(p.outlinks)), p._title_lower, p.slug
     ),
 }
+_COMMON_TAGS = 40
 
 
-def _collect_tags(pages: list[WikiPage]) -> list[str]:
-    tags: set[str] = set()
-    for p in pages:
-        tags.update(p.tags)
-    return sorted(tags)
+def _newest_first(date: str) -> int:
+    digits = date[:10].replace("-", "")
+    return -int(digits) if digits.isascii() and digits.isdigit() else 0
 
 
-def _pill_html(tag: str, active: bool) -> str:
-    cls = "tag-pill tag-pill-active" if active else "tag-pill"
-    return f'<span class="{cls}">{escape(tag)}</span>'
+def _row(page: WikiPage, show_type: bool) -> Li:
+    return Li(
+        A(page.title, href=page.url, data_preview=True),
+        Span(type_label(page) if show_type else None,
+             Span(nice_date(page.updated)) if page.updated else None,
+             Span(f"{len(page.backlinks)} in, {len(page.outlinks)} out"),
+             cls="meta"),
+    )
 
 
-def tag_pill(tag: str, active: bool = False, on_click=None) -> ui.html:
-    """Render a tag pill. Shared across all pages for consistent styling.
+def page_list(request: Request, pages: list[WikiPage], *, show_type: bool = True) -> Div:
+    params = request.query_params
+    sort = params.get("sort", "name")
+    if sort not in SORT_KEYS:
+        sort = "name"
+    tags = sorted({t.strip() for t in params.getlist("tag") if t.strip()})
 
-    Returns the element so a caller can restyle it in place via `set_content`
-    instead of rebuilding its container.
-    """
-    el = ui.html(_pill_html(tag, active))
-    if on_click:
-        el.on("click", on_click).style("cursor: pointer")
-    return el
+    def url(*, sort: str = sort, tags: list[str] = tags, page: int = 1) -> str:
+        query = [("tag", t) for t in tags]
+        if sort != "name":
+            query.append(("sort", sort))
+        if page > 1:
+            query.append(("page", str(page)))
+        return f"{request.url.path}?{urlencode(query)}" if query else request.url.path
 
+    wanted = set(tags)
+    found = [p for p in pages if wanted <= set(p.tags)]
+    window = paginate(sorted(found, key=SORT_KEYS[sort]), page_number(params.get("page")))
+    counts = Counter(t for p in found for t in set(p.tags) if t not in wanted)
+    common = sorted(counts.items(), key=lambda c: (-c[1], c[0]))[:_COMMON_TAGS]
 
-def page_list_controls(
-    pages: list[WikiPage],
-    store: WikiStore,
-    *,
-    show_type_badge: bool = True,
-) -> None:
-    state = {"sort": "name", "active_tags": set(), "tags_expanded": False, "page": 0}
-    available_tags = _collect_tags(pages)
-    # Panel pills are held by tag so a toggle can restyle the one that changed.
-    # Rebuilding the panel instead would construct one element per distinct tag
-    # (2498 of them at the current dataset size) on every single tag click.
-    panel_pills: dict[str, ui.html] = {}
-
-    def sync_panel_pill(tag: str) -> None:
-        el = panel_pills.get(tag)
-        if el is not None:
-            el.set_content(_pill_html(tag, tag in state["active_tags"]))
-
-    def after_filter_change() -> None:
-        # A changed filter always returns to the first window: keeping the user
-        # on page 12 of a list that just shrank to 3 pages is worse than resetting.
-        state["page"] = 0
-        render_active_row()
-        render_list()
-
-    def toggle_tag(tag: str) -> None:
-        if tag in state["active_tags"]:
-            state["active_tags"].discard(tag)
-        else:
-            state["active_tags"].add(tag)
-        sync_panel_pill(tag)
-        after_filter_change()
-
-    def clear_tags() -> None:
-        cleared = list(state["active_tags"])
-        state["active_tags"].clear()
-        for tag in cleared:
-            sync_panel_pill(tag)
-        after_filter_change()
-
-    def toggle_tags_panel() -> None:
-        state["tags_expanded"] = not state["tags_expanded"]
-        render_active_row()
-        render_tag_panel()
-
-    def on_sort_change(e) -> None:
-        state["sort"] = e.value
-        state["page"] = 0
-        render_list()
-
-    def go_to_page(page: int) -> None:
-        state["page"] = page
-        render_list()
-
-    # === Controls bar: sort + filter button + active filter display ===
-    with ui.row().classes("w-full items-center gap-3 flex-wrap"):
-        ui.select(
-            options=SORT_OPTIONS,
-            value="name",
-            label="Sort by",
-            on_change=on_sort_change,
-        ).classes("w-40 sort-select").props("outlined dense")
-
-        filter_bar = ui.element("div").classes("flex-1")
-
-    # === Collapsible tag cloud (hidden by default) ===
-    tag_panel = ui.element("div")
-
-    # === Page list ===
-    list_container = ui.column().classes("w-full gap-1")
-
-    def render_active_row() -> None:
-        filter_bar.clear()
-
-        with filter_bar:
-            with ui.row().classes("items-center gap-2 flex-wrap"):
-                if state["active_tags"]:
-                    # Show active filters
-                    ui.label("Filtered on:").style(
-                        "color: var(--text-muted); font-size: 0.8rem"
-                    )
-                    for tag in sorted(state["active_tags"]):
-                        tag_pill(tag, True, lambda t=tag: toggle_tag(t))
-                    ui.button(
-                        "Clear filter", on_click=clear_tags
-                    ).props("flat dense size=xs").style("color: var(--text-muted)")
-
-                btn_label = "Hide tags" if state["tags_expanded"] else "Filter by tags"
-                btn_icon = "expand_less" if state["tags_expanded"] else "filter_list"
-                ui.button(
-                    btn_label, icon=btn_icon, on_click=toggle_tags_panel
-                ).props("flat dense size=sm").style(
-                    "color: var(--accent); font-size: 0.8rem"
-                )
-
-    def render_tag_panel() -> None:
-        tag_panel.clear()
-        panel_pills.clear()
-        if not state["tags_expanded"]:
-            return
-        with tag_panel:
-            with ui.element("div").classes("filter-panel").style("padding: 0.75rem"):
-                with ui.row().classes("flex-wrap gap-1"):
-                    for tag in available_tags:
-                        panel_pills[tag] = tag_pill(
-                            tag,
-                            tag in state["active_tags"],
-                            lambda t=tag: toggle_tag(t),
-                        )
-
-    def render_list() -> None:
-        list_container.clear()
-        filtered = pages
-        if state["active_tags"]:
-            filtered = [
-                p for p in filtered
-                if state["active_tags"].issubset(set(p.tags))
-            ]
-
-        key_fn = SORT_KEYS.get(state["sort"], SORT_KEYS["name"])
-        # Sort and filter run over the FULL dataset; only the window is rendered,
-        # so ordering and counts stay globally correct at any page size.
-        window = paginate(sorted(filtered, key=key_fn), state["page"])
-        state["page"] = window.index
-
-        with list_container:
-            ui.label(window.summary("pages")).style(
-                "color: var(--text-muted); font-size: 0.8rem"
-            )
-            for page in window.items:
-                with ui.row().classes(
-                    "w-full items-center gap-3 px-4 py-2 rounded-lg"
-                ).style("transition: background-color 0.15s"):
-                    if show_type_badge:
-                        type_badge(page.type)
-                    ui.link(page.title, page.url).classes("no-underline").style(
-                        "color: var(--text-primary); font-size: 0.875rem; flex: 1"
-                    )
-                    if page.tags:
-                        with ui.row().classes("gap-1 flex-wrap"):
-                            for tag in page.tags[:4]:
-                                is_active = tag in state["active_tags"]
-                                tag_pill(
-                                    tag, is_active, lambda t=tag: toggle_tag(t)
-                                )
-                    ui.label(
-                        f"{len(page.backlinks)}in {len(page.outlinks)}out"
-                    ).style(
-                        "color: var(--text-muted); font-size: 0.7rem; white-space: nowrap"
-                    )
-
-            pagination_controls(window, go_to_page)
-
-    # Initial render
-    render_active_row()
-    render_list()
+    return Div(
+        Div(
+            Span("Sort by", cls="label"),
+            *(A(label, href=url(sort=key), aria_current="true" if key == sort else None)
+              for key, label in SORT_OPTIONS.items()),
+            cls="sorts",
+        ),
+        Div(
+            Span("Tagged", cls="label"),
+            *(A(t, Span(" ×", aria_hidden="true"), href=url(tags=[x for x in tags if x != t]),
+                aria_label=f"Remove tag {t}", cls="tag active") for t in tags),
+            cls="tags-active",
+        ) if tags else None,
+        Details(
+            Summary("Filter by tag"),
+            Div(*(A(t, Span(str(n)), href=url(tags=[*tags, t]), cls="tag") for t, n in common),
+                cls="tags"),
+            Form(
+                *(Input(type="hidden", name="tag", value=t) for t in tags),
+                Input(type="hidden", name="sort", value=sort) if sort != "name" else None,
+                Label("Another tag", fr="tag-input"),
+                Input(id="tag-input", name="tag", type="text", autocomplete="off", autocapitalize="off"),
+                action=request.url.path, cls="tag-form",
+            ),
+            cls="more",
+        ),
+        P(window.summary("pages"), cls="count"),
+        Ul(*(_row(p, show_type) for p in window.items), cls="rows") if window.items
+        else P("No pages have all of these tags."),
+        pagination_controls(window, lambda n: url(page=n)),
+        cls="listing",
+    )

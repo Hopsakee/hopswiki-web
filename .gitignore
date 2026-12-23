@@ -13,7 +13,6 @@ build/
 .ruff_cache/
 *.db
 .DS_Store
-.nicegui/
 Plans/
 
 # Local-only PAI work artifacts (this repo is public)

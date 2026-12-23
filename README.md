@@ -2,7 +2,7 @@
 
 A web-UI for Hopswiki — a personal cross-domain wiki spanning my three Library
 areas (private reading, WDODelta work, programming/AI). Built with
-[NiceGUI](https://nicegui.io/) and styled to match my personal taste
+[FastHTML](https://www.fastht.ml/) and styled to match my personal taste
 (`PAI/USER/UIDESIGNSTYLE.md`): warm dark palette, serif headings on a sans
 body, sharp 0–2px corners, flat surfaces, amber / teal / magenta accents.
 
@@ -20,9 +20,11 @@ correctness. Do not deploy it for anyone other than yourself.
 
 - **Wiki browser** — five categories (entities, concepts, sources, comparisons, syntheses)
 - **Wikilink resolution** — `[[slug]]` and `[[slug|Display Text]]` resolve to real links
-- **Backlinks + outlinks + sources** — every page shows who links to it and where it points
-- **Substring search** — across titles, body text, and tags (300 ms debounce)
-- **Sort + tag filter** — by name, in-links, out-links, total links; collapsible tag cloud
+- **Read next** — related pages below every article, ranked by shared links and tags
+- **Link previews** — point at a link to see what is behind it
+- **Backlinks + sources** — every page shows who links to it and what it is based on
+- **Substring search** — across titles, body text, and tags, from the header of every page
+- **Sort + tag filter** — by name, date or links; every view has its own URL
 - **Dark / light toggle** — preference persists across pages
 - **Markdown rendering** — headings, lists, tables, code, blockquotes, wikilinks
 
@@ -52,7 +54,7 @@ The app starts at http://localhost:8082.
 | `APP_HOST` | `0.0.0.0` | Bind address |
 | `APP_PORT` | `8082` | HTTP port (pkw-web sits on 8081) |
 | `DARK_MODE` | `true` | Start in dark mode |
-| `STORAGE_SECRET` | none (required, app refuses to start if unset) | NiceGUI user-storage signing key |
+| `RELOAD_TOKEN` | none (`/_reload` disabled) | Token for the reload endpoint, or `RELOAD_TOKEN_FILE` with a path |
 
 ## Wiki Format
 
@@ -87,24 +89,19 @@ Pages are written by the `_PKW_LIBRARIAN` skill — this app is read-only.
 
 ```
 hopswiki-web/
-├── main.py                  # Entry: loads WikiStore, registers pages, ui.run
+├── main.py                  # Entry: loads WikiStore, starts uvicorn
 ├── pyproject.toml           # uv-managed dependencies
 ├── Dockerfile               # uv + Python 3.12 image
 ├── compose.yaml             # docker compose service (hopswiki-web)
 └── app/
+    ├── server.py            # create_app: puts the routes together
     ├── config.py            # Settings dataclass from env vars
     ├── wiki.py              # WikiStore: load, parse, index, backlinks
-    ├── pages/
-    │   ├── home.py          # Folder cards + all-pages list
-    │   ├── folder.py        # Single-category listing
-    │   ├── page.py          # One wiki page + sidebar
-    │   ├── search.py        # Substring search
-    │   └── help.py          # Hopswiki intro
-    └── components/
-        ├── layout.py        # Theme CSS, header, page wrapper
-        ├── badges.py        # Type badges
-        ├── markdown.py      # Markdown renderer with wikilink resolution
-        └── page_list.py     # Shared sort + tag-filter list component
+    ├── related.py           # Ranks related pages
+    ├── reload.py            # POST /_reload
+    ├── pages/               # home + all pages, folder, page, search, help
+    ├── components/          # layout, cards, markdown, page_list, pagination
+    └── static/              # app.css (theme) and app.js (extras)
 ```
 
 ## Docker

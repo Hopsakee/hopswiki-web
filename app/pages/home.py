@@ -1,54 +1,59 @@
-"""Home page: folder cards + sortable/filterable page list."""
+"""Home: the state of the wiki, its five parts and what is new."""
 
-from nicegui import ui
+from __future__ import annotations
 
-from app.components.layout import page_layout
-from app.components.page_list import page_list_controls
-from app.components.sync_status import sync_status_label
+from fasthtml.common import A, Div, FastHTML, H1, H2, P, Section, Span
+from starlette.requests import Request
+from starlette.responses import HTMLResponse
+
+from app.components.cards import page_card
+from app.components.layout import render_page
+from app.components.page_list import SORT_KEYS, page_list
+from app.components.sync_status import sync_status_line
 from app.config import Settings
-from app.wiki import FOLDER_TO_TYPE, TYPE_CONFIG, WIKI_FOLDERS, WikiStore
+from app.wiki import FOLDER_TO_TYPE, WIKI_FOLDERS, WikiStore
+
+_NEW_SOURCES = 6
+_ABOUT = {
+    "entities": "People, organizations and tools",
+    "concepts": "Ideas and recurring themes",
+    "sources": "One summary per document",
+    "comparisons": "Where sources disagree",
+    "syntheses": "Arguments across sources",
+}
 
 
-def register(store: WikiStore, settings: Settings) -> None:
+def register(app: FastHTML, store: WikiStore, settings: Settings) -> None:
 
-    @ui.page("/")
-    def home_page() -> None:
-        with page_layout("Home"):
-            stats = store.get_stats()
+    @app.get("/")
+    def home_page(request: Request) -> HTMLResponse:
+        stats = store.get_stats()
+        newest = sorted(store.get_folder_pages("sources"), key=SORT_KEYS["updated"])
+        return render_page(
+            request, "Home",
+            Div(
+                H1("A personal wiki across three domains."),
+                P(A(f"{stats.total_pages} pages", href="/pages"),
+                  f", connected by {stats.total_links} links."),
+                sync_status_line(store.last_synced),
+                Div(*(A(Span(f.title(), cls=f"type type-{FOLDER_TO_TYPE[f]}"),
+                        Span(str(stats.counts.get(f, 0)), cls="number"),
+                        Span(_ABOUT[f], cls="about"), href=f"/wiki/{f}", cls="folder")
+                      for f in WIKI_FOLDERS), cls="folders"),
+                Section(
+                    H2("Recently updated sources"),
+                    Div(*(page_card(p) for p in newest[:_NEW_SOURCES]), cls="cards"),
+                    P(A("All sources by date", href="/wiki/sources?sort=updated")),
+                ) if newest else None,
+                cls="wide home",
+            ),
+            default_dark=settings.dark_mode,
+        )
 
-            ui.html(
-                "<span style=\"font-family: var(--serif); font-size: 2.25rem; "
-                "font-weight: 700; color: var(--text-primary); letter-spacing: -0.01em;\">"
-                "A personal wiki across three domains."
-                "</span>"
-            )
-            ui.label(
-                f"{stats.total_pages} pages \u00b7 {stats.total_links} cross-references"
-            ).style(
-                "color: var(--text-muted); font-size: 0.75rem; letter-spacing: 0.14em; "
-                "text-transform: uppercase; margin-top: -0.25rem"
-            )
-            sync_status_label(store.last_synced)
-
-            # Folder cards
-            with ui.row().classes("w-full gap-4 flex-wrap"):
-                for folder in WIKI_FOLDERS:
-                    wiki_type = FOLDER_TO_TYPE[folder]
-                    cfg = TYPE_CONFIG.get(wiki_type, {})
-                    count = stats.counts.get(folder, 0)
-                    with ui.link(target=f"/wiki/{folder}").classes("no-underline flex-1 min-w-[180px]"):
-                        with ui.element("div").classes("wiki-card cursor-pointer"):
-                            ui.label(f"{cfg.get('icon', '')} {folder.title()}").style(
-                                "color: var(--card-text); font-size: 1rem; font-weight: 600"
-                            )
-                            ui.label(f"{count} pages").style(
-                                "color: var(--card-text-muted); font-size: 0.875rem; margin-top: 0.25rem"
-                            )
-
-            # All pages with sort + filter
-            ui.html(
-                "<span style=\"font-family: var(--serif); font-size: 1.4rem; "
-                "font-weight: 700; color: var(--text-primary); display: block; "
-                "margin-top: 1.2rem;\">All Pages</span>"
-            )
-            page_list_controls(store.get_all_pages(), store)
+    @app.get("/pages")
+    def all_pages(request: Request) -> HTMLResponse:
+        return render_page(
+            request, "All pages",
+            Div(H1("All pages"), page_list(request, store.get_all_pages()), cls="wide"),
+            default_dark=settings.dark_mode,
+        )

@@ -1,33 +1,27 @@
-"""Folder view: sortable/filterable list of pages in a wiki category."""
+"""One of the five wiki folders as a list."""
 
-from nicegui import ui
+from __future__ import annotations
 
-from app.components.layout import page_layout
-from app.components.page_list import page_list_controls
+from fasthtml.common import Div, FastHTML, H1
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import HTMLResponse
+
+from app.components.layout import render_page
+from app.components.page_list import page_list
 from app.config import Settings
-from app.wiki import FOLDER_TO_TYPE, TYPE_CONFIG, WIKI_FOLDERS, WikiStore
+from app.wiki import WIKI_FOLDERS, WikiStore
 
 
-def register(store: WikiStore, settings: Settings) -> None:
+def register(app: FastHTML, store: WikiStore, settings: Settings) -> None:
 
-    @ui.page("/wiki/{folder}")
-    def folder_page(folder: str) -> None:
+    @app.get("/wiki/{folder}")
+    def folder_page(request: Request, folder: str) -> HTMLResponse:
         if folder not in WIKI_FOLDERS:
-            with page_layout("Not Found"):
-                ui.label(f"Unknown folder: {folder}").style("color: var(--error)")
-            return
-
-        pages = store.get_folder_pages(folder)
-        wiki_type = FOLDER_TO_TYPE[folder]
-        cfg = TYPE_CONFIG.get(wiki_type, {})
-
-        with page_layout(folder.title()):
-            with ui.row().classes("items-center gap-3"):
-                ui.label(f"{cfg.get('icon', '')} {folder.title()}").style(
-                    "color: var(--text-primary); font-size: 1.5rem; font-weight: 700"
-                )
-                ui.label(f"{len(pages)} pages").style(
-                    "color: var(--text-muted); font-size: 0.875rem"
-                )
-
-            page_list_controls(pages, store, show_type_badge=False)
+            raise HTTPException(404)
+        return render_page(
+            request, folder.title(),
+            Div(H1(folder.title()),
+                page_list(request, store.get_folder_pages(folder), show_type=False), cls="wide"),
+            default_dark=settings.dark_mode,
+        )

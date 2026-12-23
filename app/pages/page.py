@@ -1,87 +1,105 @@
-"""Individual wiki page view: markdown content + backlinks/outlinks."""
+"""One wiki page: the text, then where to go next."""
 
-from nicegui import ui
+from __future__ import annotations
 
-from app.components.badges import type_badge
-from app.components.layout import page_layout
-from app.components.markdown import render_wiki_markdown
-from app.components.page_list import tag_pill
+from fasthtml.common import (
+    A, Article, Aside, Details, Div, FastHTML, H1, H2, Li, Nav, NotStr, P, Section,
+    Span, Summary, Time, Ul, to_xml,
+)
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import HTMLResponse
+
+from app.components.cards import nice_date, page_card, tag_link, type_label
+from app.components.layout import render_page
+from app.components.markdown import Heading, render_wiki_markdown
 from app.config import Settings
-from app.wiki import WikiStore
+from app.related import related_pages
+from app.wiki import WikiPage, WikiStore
+
+_WORDS_PER_MINUTE = 220
+_SECTIONS_FROM = 4
 
 
-def _sidebar_link(store: WikiStore, slug: str, show_broken: bool = False) -> None:
-    resolved = store.resolve_slug(slug)
-    if resolved:
-        folder, _ = resolved
-        linked = store.get_page(folder, slug)
-        title = linked.title if linked else slug
-        ui.link(title, f"/wiki/{folder}/{slug}").classes("sidebar-link block")
-    elif show_broken:
-        ui.label(slug.replace("-", " ").title()).style(
-            "color: var(--text-muted); font-size: 0.875rem; text-decoration: line-through"
-        )
+def _minutes(page: WikiPage) -> int:
+    return max(1, round(len(page.content.split()) / _WORDS_PER_MINUTE))
 
 
-def _sidebar_section(
-    label: str, slugs: list[str], store: WikiStore, *, show_broken: bool = False
-) -> None:
-    """Render every slug — deliberately unwindowed, unlike the list views.
-
-    This loop grows with how heavily one page is linked, not with corpus size.
-    Measured at 1383 pages: 58 backlinks / 14 outlinks / 41 sources worst case,
-    and the busiest page still serves in 0.12 s. Window it through
-    `components.pagination` if a section ever approaches `PAGE_SIZE`.
-    """
-    if not slugs:
-        return
-    with ui.element("div").classes("wiki-card"):
-        ui.label(f"{label} ({len(slugs)})").style(
-            "color: var(--card-text-muted); font-size: 0.875rem; font-weight: 600; margin-bottom: 0.5rem"
-        )
-        for slug in slugs:
-            _sidebar_link(store, slug, show_broken=show_broken)
+def _side(page: WikiPage, headings: list[Heading]) -> Aside:
+    """Keeps type and title in view while reading, with the sections below."""
+    items = [h for h in headings if h.level == 2]
+    return Aside(
+        Div(
+            A(type_label(page), Span(page.title, cls="side-title"), href="#main", cls="side-page"),
+            Nav(Ul(*(Li(A(h.text, href=f"#{h.anchor}")) for h in items)),
+                aria_label="Sections") if len(items) >= _SECTIONS_FROM else None,
+        ),
+        id="side", cls="side at-top",
+    )
 
 
-def register(store: WikiStore, settings: Settings) -> None:
+def _linked_from(page: WikiPage, store: WikiStore) -> Details | None:
+    pages = [store.get_page(*store.resolve_slug(s)) for s in page.backlinks]
+    if not pages:
+        return None
+    pages.sort(key=lambda p: p._title_lower)
+    return Details(
+        Summary(f"Linked from {len(pages)} {'page' if len(pages) == 1 else 'pages'}"),
+        Ul(*(Li(A(p.title, href=p.url, data_preview=True)) for p in pages)),
+        cls="more",
+    )
 
-    @ui.page("/wiki/{folder}/{slug}")
-    def wiki_page(folder: str, slug: str) -> None:
+
+def _sources(page: WikiPage, store: WikiStore) -> Details | None:
+    if not page.sources:
+        return None
+    items = []
+    for name in map(str, page.sources):
+        found = store.resolve_slug(name)
+        target = store.get_page(*found) if found else None
+        items.append(Li(A(target.title, href=target.url, data_preview=True) if target
+                        else Span(name, cls="file")))
+    return Details(Summary(f"Based on {len(items)} {'source' if len(items) == 1 else 'sources'}"),
+                   Ul(*items), cls="more")
+
+
+def register(app: FastHTML, store: WikiStore, settings: Settings) -> None:
+
+    @app.get("/wiki/{folder}/{slug}")
+    def wiki_page(request: Request, folder: str, slug: str) -> HTMLResponse:
         page = store.get_page(folder, slug)
+        if page is None:
+            raise HTTPException(404)
+        body = render_wiki_markdown(page.content, store, page.title)
+        related = related_pages(page, store)
+        return render_page(
+            request, page.title,
+            Div(
+                _side(page, body.headings),
+                Article(
+                    Div(type_label(page), Span(f"{_minutes(page)} min read"),
+                        Span("Updated ", Time(nice_date(page.updated), datetime=page.updated)) if page.updated else None,
+                        cls="meta"),
+                    H1(page.title),
+                    Div(NotStr(body.html), cls="prose"),
+                    Div(*(tag_link(t) for t in page.tags), cls="tags") if page.tags else None,
+                    cls="reading",
+                ),
+                cls="article",
+            ),
+            Section(
+                H2("Read next"),
+                Div(*(page_card(p) for p in related), cls="cards"),
+                cls="next",
+            ) if related else None,
+            Div(_linked_from(page, store), _sources(page, store), cls="next details"),
+            default_dark=settings.dark_mode,
+        )
 
-        if not page:
-            with page_layout("Not Found"):
-                ui.label(f"Page not found: {folder}/{slug}").style("color: var(--error)")
-            return
-
-        with page_layout(page.title):
-            with ui.row().classes("items-center gap-3 flex-wrap"):
-                type_badge(page.type)
-                ui.label(page.title).style(
-                    "color: var(--text-primary); font-size: 1.5rem; font-weight: 700"
-                )
-
-            with ui.row().classes("gap-4 flex-wrap -mt-2"):
-                if page.created:
-                    ui.label(f"Created: {page.created}").style(
-                        "color: var(--text-muted); font-size: 0.75rem"
-                    )
-                if page.updated:
-                    ui.label(f"Updated: {page.updated}").style(
-                        "color: var(--text-muted); font-size: 0.75rem"
-                    )
-                if page.tags:
-                    for tag in page.tags:
-                        tag_pill(tag)
-
-            with ui.row().classes("w-full gap-6 items-start"):
-                with ui.column().classes("flex-1 min-w-0"):
-                    html = render_wiki_markdown(page.content, store)
-                    ui.html(html).classes("wiki-content")
-
-                with ui.column().classes("w-64 shrink-0 gap-4"):
-                    _sidebar_section("Backlinks", sorted(page.backlinks), store)
-                    _sidebar_section(
-                        "Outlinks", sorted(set(page.outlinks)), store, show_broken=True
-                    )
-                    _sidebar_section("Sources", page.sources, store, show_broken=True)
+    @app.get("/preview/{folder}/{slug}")
+    def preview(folder: str, slug: str) -> HTMLResponse:
+        page = store.get_page(folder, slug)
+        if page is None:
+            return HTMLResponse("", status_code=404)
+        return HTMLResponse(to_xml((type_label(page), P(page.title, cls="preview-title"),
+                                    P(page.snippet))))

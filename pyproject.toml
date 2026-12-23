@@ -1,13 +1,13 @@
 [project]
 name = "hopswiki-web"
 version = "0.1.0"
-description = "Personal cross-domain wiki browser for Hopswiki, built with NiceGUI"
+description = "Personal cross-domain wiki browser for Hopswiki, built with FastHTML"
 requires-python = ">=3.12"
 dependencies = [
-    "nicegui>=2.16.0",
     "python-frontmatter>=1.1.0",
-    "markdown>=3.7",
     "python-dotenv>=1.0.1",
+    "python-fasthtml>=0.15.9",
+    "markdown-it-py[linkify]>=3.0",
 ]
 
 [dependency-groups]
