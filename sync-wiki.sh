@@ -11,12 +11,15 @@
 #
 # Machine-specific settings live in ~/.config/hopswiki-sync/config, not here:
 #   NOTIFY_DIR=...   folder with ntfy-topic (and optional ntfy-server/ntfy-token)
+#   LIBRARY_DIR=...  the Library, for the list of waiting documents
 #
 # Exit: 0 ok, 2 bad source, 3 Keychain locked, 4 rsync failed, 5 reload failed.
 set -uo pipefail
 
 CONF_DIR="${HOPSWIKI_SYNC_DIR:-$HOME/.config/hopswiki-sync}"
 NOTIFY_DIR=""
+LIBRARY_DIR="${LIBRARY_DIR:-$HOME/Drive/Library}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
 [ -f "$CONF_DIR/config" ] && . "$CONF_DIR/config"
 
@@ -28,6 +31,7 @@ SSH_PORT="${SSH_PORT:-22}"
 KEYCHAIN="${KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
 COUNT_FILE="$CONF_DIR/last-count"
 STAMP_FILE="$CONF_DIR/.last-sync"  # the web app shows this time
+LIBRARY_FILE="$CONF_DIR/.library.json"  # and this list
 
 SSH_CMD="/usr/bin/ssh -p $SSH_PORT -i $SSH_KEY -o IdentitiesOnly=yes -o UseKeychain=yes \
 -o AddKeysToAgent=no -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 \
@@ -66,6 +70,14 @@ fail() {  # exit code, log line, message for the user
 [ -d "$WIKI_SRC" ] || fail 2 "source $WIKI_SRC does not exist" \
   "Wiki niet bijgewerkt: de bronmap is niet gevonden."
 
+# An unreadable folder must stop here: an empty path would turn into "/".
+resolved="$(cd "$WIKI_SRC" 2>/dev/null && pwd)"
+if [ -z "$resolved" ] || [ "$resolved" = / ] || [ ! -d "$resolved/sources" ]; then
+  fail 2 "source $WIKI_SRC cannot be opened or is not a wiki" \
+    "Wiki niet bijgewerkt: de bronmap kan niet worden geopend of is geen wiki."
+fi
+WIKI_SRC="$resolved/"
+
 count="$(find "$WIKI_SRC" -type f -name '*.md' | wc -l | tr -d ' ')"
 last="$(cat "$COUNT_FILE" 2>/dev/null)"
 case "$last" in ''|*[!0-9]*) last=0 ;; esac
@@ -84,9 +96,21 @@ fi
 
 log "syncing $count pages from $WIKI_SRC"
 date '+%Y-%m-%dT%H:%M:%S%z' > "$STAMP_FILE"
+
+# Never blocks the sync: without a new list the previous one goes along, and the
+# web app shows how old it is. Runs from /, because Python must not start inside
+# the Library: anything placed there could then be run as code.
+if ! (cd / && /usr/bin/perl -e 'alarm 120; exec @ARGV' /usr/bin/python3 -I \
+    "$HERE/library-list.py" "$LIBRARY_DIR" "${WIKI_SRC}sources" "$LIBRARY_FILE" </dev/null); then
+  log "library list FAILED, keeping the previous one"
+  notify "De wiki wordt wel bijgewerkt, maar de lijst met wachtende documenten niet."
+fi
+extras=("$STAMP_FILE")
+[ -s "$LIBRARY_FILE" ] && extras+=("$LIBRARY_FILE")
+
 # The gate fixes the target folder and only accepts exactly these flags.
 /usr/bin/rsync -rtz --delete --exclude='.obsidian/' --exclude='.DS_Store' \
-  -e "$SSH_CMD" "$WIKI_SRC" "$STAMP_FILE" "$SERVER:." \
+  -e "$SSH_CMD" "$WIKI_SRC" "${extras[@]}" "$SERVER:." \
   || fail 4 "rsync failed, reload skipped" "Wiki niet bijgewerkt: het kopiëren naar de server is mislukt."
 
 $SSH_CMD "$SERVER" hopswiki-reload </dev/null \
