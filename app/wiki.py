@@ -19,7 +19,9 @@ WIKI_FOLDERS = ("entities", "concepts", "sources", "comparisons", "syntheses")
 # Written by sync-wiki.sh and sent along with the pages.
 SYNC_STAMP = ".last-sync"
 
-WIKILINK_RE = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
+# [[slug]], [[slug|text]] and, inside tables, [[slug\|text]]. Not ![[embeds]].
+WIKILINK_RE = re.compile(r"(?<!!)\[\[([^\]|\\]+)(?:\\?\|([^\]]+))?\]\]")
+EMBED_RE = re.compile(r"!\[\[[^\]]*\]\]")
 
 _HEADING_RE = re.compile(r"^#+\s+.*$", re.MULTILINE)
 
@@ -41,9 +43,11 @@ FOLDER_TO_TYPE = {
 
 
 def _make_snippet(content: str, max_len: int = 200) -> str:
-    text = _HEADING_RE.sub("", content).strip()
-    text = WIKILINK_RE.sub(r"\1", text)
-    return text[:max_len] + "..." if len(text) > max_len else text
+    text = _HEADING_RE.sub("", EMBED_RE.sub("", content))
+    text = WIKILINK_RE.sub(lambda m: m[2] or m[1].replace("-", " "), text)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = " ".join(re.sub(r"[*`>#|]|^\s*[-+] |\[!\w+\]", "", text, flags=re.MULTILINE).split())
+    return text[:max_len].rsplit(" ", 1)[0] + "…" if len(text) > max_len else text
 
 
 @dataclass(slots=True)
@@ -83,9 +87,11 @@ class WikiStore:
         self.wiki_path = wiki_path
         self.pages: dict[str, WikiPage] = {}
         self._slug_to_folder: dict[str, str] = {}
+        self._slug_by_lower: dict[str, str] = {}
         self._folder_pages: dict[str, list[WikiPage]] = {}
         self._all_pages: list[WikiPage] = []
         self._all_tags: list[str] = []
+        self._tag_pages: dict[str, list[WikiPage]] = {}
         self._stats: WikiStats | None = None
         self.last_synced: datetime | None = None
         self._swap_lock = threading.Lock()
@@ -98,15 +104,18 @@ class WikiStore:
         with self._swap_lock:
             self.pages = other.pages
             self._slug_to_folder = other._slug_to_folder
+            self._slug_by_lower = other._slug_by_lower
             self._folder_pages = other._folder_pages
             self._all_pages = other._all_pages
             self._all_tags = other._all_tags
+            self._tag_pages = other._tag_pages
             self._stats = other._stats
             self.last_synced = other.last_synced
 
     def load(self) -> None:
         self.pages.clear()
         self._slug_to_folder.clear()
+        self._slug_by_lower.clear()
         backlink_sets: dict[str, set[str]] = {}
 
         for folder_name in WIKI_FOLDERS:
@@ -119,6 +128,7 @@ class WikiStore:
                     key = f"{folder_name}/{page.slug}"
                     self.pages[key] = page
                     self._slug_to_folder[page.slug] = folder_name
+                    self._slug_by_lower[page.slug.lower()] = page.slug
                     backlink_sets[key] = set()
 
         self._compute_backlinks(backlink_sets)
@@ -149,13 +159,13 @@ class WikiStore:
         wiki_type = FOLDER_TO_TYPE.get(folder_name, folder_name)
         content = post.content
 
-        outlinks = [m[0] for m in WIKILINK_RE.findall(content)]
+        outlinks = [m[0].strip() for m in WIKILINK_RE.findall(content)]
 
         return WikiPage(
             slug=slug,
             folder=folder_name,
             title=meta.get("title", slug.replace("-", " ").title()),
-            type=meta.get("type", wiki_type),
+            type=wiki_type,
             created=str(meta.get("created", "")),
             updated=str(meta.get("updated", "")),
             tags=(tags := [str(t) for t in (meta.get("tags", []) or [])]),
@@ -170,12 +180,14 @@ class WikiStore:
 
     def _compute_backlinks(self, backlink_sets: dict[str, set[str]]) -> None:
         for page in self.pages.values():
+            # Canonical slugs, so a link written as [[sources/x]] counts as x.
+            page.outlinks = [
+                r[1] if (r := self.resolve_slug(s)) else s for s in page.outlinks
+            ]
             for link_slug in page.outlinks:
                 folder = self._slug_to_folder.get(link_slug)
-                if folder:
-                    target_key = f"{folder}/{link_slug}"
-                    if target_key in backlink_sets:
-                        backlink_sets[target_key].add(page.slug)
+                if folder and link_slug != page.slug:
+                    backlink_sets[f"{folder}/{link_slug}"].add(page.slug)
 
         for key, slugs in backlink_sets.items():
             if slugs:
@@ -199,6 +211,10 @@ class WikiStore:
         for p in self.pages.values():
             tag_set.update(str(t) for t in p.tags)
         self._all_tags = sorted(tag_set)
+        self._tag_pages = {}
+        for p in self._all_pages:
+            for tag in set(p.tags):
+                self._tag_pages.setdefault(tag, []).append(p)
 
     def get_page(self, folder: str, slug: str) -> WikiPage | None:
         return self.pages.get(f"{folder}/{slug}")
@@ -215,6 +231,9 @@ class WikiStore:
     def get_all_tags(self) -> list[str]:
         return self._all_tags
 
+    def pages_with_tag(self, tag: str) -> list[WikiPage]:
+        return self._tag_pages.get(tag, [])
+
     def search(self, query: str) -> list[WikiPage]:
         q = query.lower()
         return [
@@ -225,7 +244,11 @@ class WikiStore:
         ]
 
     def resolve_slug(self, slug: str) -> tuple[str, str] | None:
-        folder = self._slug_to_folder.get(slug)
-        if folder:
-            return folder, slug
-        return None
+        """Find the page a wikilink means, as (folder, slug).
+
+        Accepts what Obsidian accepts: a folder prefix, a #heading, an .md
+        suffix and different capitals.
+        """
+        name = slug.split("#")[0].strip().rsplit("/", 1)[-1].removesuffix(".md")
+        found = self._slug_by_lower.get(name.lower())
+        return (self._slug_to_folder[found], found) if found else None

@@ -1,40 +1,21 @@
-"""Bounded rendering: window a long list so element construction stays constant.
-
-NiceGUI serialises the entire element tree into the initial HTTP response, so a
-page's cost scales with the number of elements *constructed*, not with what the
-viewport shows. Rendering all 1383 wiki pages took 12.4 s and 3.08 MB before a
-browser saw a byte; one 50-row window takes 0.5 s and 0.14 MB.
-
-Sort and filter always run over the full dataset — only the window is rendered —
-so ordering and counts stay globally correct at any page size.
-
-NiceGUI does ship `ui.pagination` (a wrapper around Quasar's `q-pagination`).
-It is deliberately not used here: it renders Quasar's own numbered-page chrome,
-which would have to be fought with CSS overrides to match this app's theme,
-whereas the control below reuses the flat/dense/accent button idiom the rest of
-the components already use.
-"""
+"""Bounded lists: show one window of a long list, with true totals."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from nicegui import ui
+from fasthtml.common import A, Nav, Span
 
-#: Items rendered per window. The single tuning knob for bounded rendering.
+#: Items per window.
 PAGE_SIZE = 50
-
-_NAV_STYLE = "color: var(--accent); font-size: 0.8rem"
-_META_STYLE = "color: var(--text-muted); font-size: 0.8rem; white-space: nowrap"
 
 
 @dataclass(frozen=True)
 class Window[T]:
-    """One rendered slice of a longer list, plus the numbers that describe it.
+    """One slice of a longer list, plus the numbers that describe it.
 
-    `total` is always the length of the *full* list, never of `items` — every
-    count shown to the user is the true total.
+    `total` is always the length of the *full* list, never of `items`.
     """
 
     items: list[T]
@@ -68,38 +49,31 @@ class Window[T]:
 def paginate[T](items: list[T], page: int) -> Window[T]:
     """Slice `items` to the `page`-th window, clamping `page` into range.
 
-    The clamp matters because `total` can shrink under a live page index:
-    `search.py` re-runs its query on every paging click, so a `/_reload` that
-    drops pages between two clicks would otherwise render an out-of-range
-    window. The list views additionally reset to page 0 on any sort or filter
-    change, so their own narrowing case never reaches the clamp — the clamp is
-    the backstop, the reset is the UX rule, and neither makes the other
-    redundant.
+    A bookmarked `?page=70` can outlive the pages it pointed at; it then shows
+    the last window instead of nothing.
     """
     last = max(0, (len(items) - 1) // PAGE_SIZE)
     index = max(0, min(page, last))
     return Window(items[index * PAGE_SIZE:(index + 1) * PAGE_SIZE], index, len(items))
 
 
-def pagination_controls(window: Window, on_page: Callable[[int], None]) -> None:
-    """First / Prev / position / Next / Last. Renders nothing for a single window.
+def page_number(raw: str | None) -> int:
+    """0-based index from the 1-based `page` in a URL; nonsense means the first."""
+    return max(0, int(raw) - 1) if raw and raw.isascii() and raw.isdigit() and len(raw) < 7 else 0
 
-    First and Last exist because 1383 pages is 28 windows: without them the far
-    end of the list costs 27 clicks, which is the same as unreachable.
-    """
+
+def pagination_controls(window: Window, url: Callable[[int], str]) -> Nav | None:
+    """`url` turns a 1-based page number into a link."""
     if not window.paged:
-        return
-    index, last = window.index, window.last_index
+        return None
+    here, last = window.index + 1, window.last_index + 1
 
-    def nav(label: str, icon: str, target: int, enabled: bool) -> None:
-        # Icon plus label, matching the filter button's idiom — the label keeps
-        # the control legible before the Material Icons font has painted.
-        ui.button(label, icon=icon, on_click=lambda: on_page(target)) \
-            .props("flat dense size=sm").style(_NAV_STYLE).set_enabled(enabled)
+    def step(label: str, target: int, enabled: bool):
+        return A(label, href=url(target)) if enabled else Span(label, aria_disabled="true")
 
-    with ui.row().classes("items-center gap-2 flex-wrap").style("margin-top: 0.5rem"):
-        nav("First", "first_page", 0, index > 0)
-        nav("Prev", "chevron_left", index - 1, index > 0)
-        ui.label(f"Page {index + 1} of {last + 1}").style(_META_STYLE)
-        nav("Next", "chevron_right", index + 1, index < last)
-        nav("Last", "last_page", last, index < last)
+    return Nav(
+        step("First", 1, here > 1), step("Previous", here - 1, here > 1),
+        Span(f"Page {here} of {last}", cls="position"),
+        step("Next", here + 1, here < last), step("Last", last, here < last),
+        aria_label="Pages", cls="pager",
+    )

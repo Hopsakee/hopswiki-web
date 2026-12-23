@@ -19,7 +19,7 @@ docker run -p 8082:8080 -v /path/to/wiki:/app/data/wiki:ro -e WIKI_PATH=/app/dat
 
 ## Architecture
 
-NiceGUI web app (Python 3.12, Quasar/Vue underneath) that reads a local
+FastHTML web app (Python 3.12) that reads a local
 directory of markdown files with YAML frontmatter and serves them as a wiki
 with cross-references. Sibling of `pkw-web`; same data-layer code, personal
 theme instead of WDODelta theme.
@@ -28,20 +28,27 @@ theme instead of WDODelta theme.
 
 1. `WikiStore.load()` scans the five wiki folders (`entities/`, `concepts/`, `sources/`, `comparisons/`, `syntheses/`), parses frontmatter + wikilinks, computes backlinks, and precomputes all indexes **once at startup**.
 2. Page handlers read from the in-memory store — no disk I/O per request.
-3. `render_wiki_markdown()` resolves `[[slug]]` and `[[slug|display]]` wikilinks to HTML at render time.
+3. `render_wiki_markdown()` turns `[[slug]]`, `[[folder/slug]]` and `[[slug|display]]` into links at render time. `WikiStore.resolve_slug()` decides what a link means; use it everywhere.
+4. `related_pages()` ranks the "Read next" suggestions.
 
-### Page registration pattern
+### Pages
 
-Each module under `app/pages/` exports `register(store, settings)` which
-decorates handlers with `@ui.page("/path")`. All five are registered in
-`main.py`.
+`app/server.py` builds the app. Each module under `app/pages/` exports
+`register(app, store, settings)`. Handlers return `render_page(...)`, a complete
+HTML document from `app/components/layout.py`.
+
+- **State lives in the URL** (`?tag=`, `?sort=`, `?page=`, `?q=`), so back,
+  bookmarks and sharing work. There are no sessions.
+- **Every page works without JavaScript.** `app/static/app.js` only adds extras:
+  theme toggle, link previews, live search, the title in the side column.
+- **Nothing loads from a CDN.** FastHTML's default headers are off for that
+  reason, which also means `htmx` is not available.
 
 ### Theming
 
-All colors live in CSS custom properties defined in `layout.py`'s `APP_CSS`.
-Two scopes: `:root, body.body--dark` (dark, the default) and `body.body--light`
-(light). NiceGUI's `ui.dark_mode()` toggles the body class. Dark-mode
-preference persists via `app.storage.user["dark_mode"]`.
+All colors live in CSS custom properties in `app/static/app.css`, under
+`[data-theme="dark"]` (default) and `[data-theme="light"]`. The choice is kept
+in the `theme` cookie, so the server sends the right theme at once.
 
 The palette is personal — `PAI/USER/UIDESIGNSTYLE.md`. Warm dark backgrounds
 (`#0e0c0a` ... `#1a1612`), serif headings (`Georgia`, `Instrument Serif`,
@@ -60,16 +67,10 @@ Accent colors lifted from the UIDESIGNSTYLE named palette:
 
 No WDODelta brand colors anywhere — those are reserved for `pkw-web`.
 
-### Key variables for card content
-
-Cards (`wiki-card`) use `--bg-card` as background. Use `--card-text` and
-`--card-text-muted` for text inside cards — not `--text-primary`, which is for
-page-level content.
-
 ## Conventions
 
 - **uv only** — never `pip`. Personal-script substrate is Python + uv.
-- **CSS variables for all colors** — never hardcode a hex inside a `.classes()` / `.style()` call; reference `var(--*)`.
+- **CSS variables for all colors** — never hardcode a hex outside the two theme blocks; reference `var(--*)`.
 - **Test both dark and light mode** after any visual change.
 - **Type hints** throughout.
 - **Pathlib** for file operations.

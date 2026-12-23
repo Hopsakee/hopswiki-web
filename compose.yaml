@@ -7,7 +7,6 @@ services:
     environment:
       - WIKI_PATH=/app/data/wiki
       - APP_PORT=8080
-      - STORAGE_SECRET=${STORAGE_SECRET}
     networks:
       - hup
     volumes:

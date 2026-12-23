@@ -2,7 +2,7 @@
 
 These lock in the cases a browser check does not reliably reach: an exact
 multiple of PAGE_SIZE, an out-of-range index, and an empty result set. All of
-them are pure Python — no NiceGUI, no server, no wiki data.
+them are pure Python — no server, no wiki data.
 """
 
 from __future__ import annotations
