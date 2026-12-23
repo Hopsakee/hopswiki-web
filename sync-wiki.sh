@@ -1,71 +1,94 @@
 #!/usr/bin/env bash
-# Sync a local wiki folder to hopsakee.top's persistent storage, then trigger
-# hopswiki-web's in-process /_reload so the change is live without a restart.
+# Sync the local wiki folder to the server, then make hopswiki-web re-read it.
 #
-# Manual trigger by design (2026-08-24) — no cron, no systemd. Run this from
-# a machine that has ~/.ssh/sledge_wsl (or point SSH_KEY elsewhere).
-#
-# Usage:
+# Runs unattended from launchd (see deploy/sync/install.sh) or by hand:
 #   ./sync-wiki.sh [source-dir]
-# source-dir defaults to ~/Obsidian/Hopswiki/Hopswiki/ if omitted.
 #
-# The reload call runs INSIDE the container via `docker exec`, never through
-# the public https://hopswiki.hopsakee.top/_reload URL — that domain sits
-# behind Caddy's Authelia forward-auth gate, so an unauthenticated POST would
-# 302 before the app's own token check ever runs. Reloading from inside the
-# container talks to 127.0.0.1:8080 directly and reads the token from the
-# container's own mounted secret file — the token never crosses SSH argv or
-# this script's environment.
+# Uses a dedicated SSH key that can do exactly two things on the server: write
+# in the wiki folder and trigger the reload (deploy/sync/server-gate.sh). The
+# key is encrypted; macOS ssh reads its passphrase from the login Keychain. A
+# locked Keychain means no sync, so that case gets its own warning.
+#
+# Machine-specific settings live in ~/.config/hopswiki-sync/config, not here:
+#   NOTIFY_DIR=...   folder with ntfy-topic (and optional ntfy-server/ntfy-token)
+#
+# Exit: 0 ok, 2 bad source, 3 Keychain locked, 4 rsync failed, 5 reload failed.
 set -uo pipefail
 
-WIKI_SRC="${1:-$HOME/Obsidian/Hopswiki/Hopswiki/}"
-WIKI_SRC="${WIKI_SRC%/}/"  # normalize trailing slash for rsync semantics
+CONF_DIR="${HOPSWIKI_SYNC_DIR:-$HOME/.config/hopswiki-sync}"
+NOTIFY_DIR=""
+# shellcheck source=/dev/null
+[ -f "$CONF_DIR/config" ] && . "$CONF_DIR/config"
 
-SERVER="ubuntu@hopsakee.top"
-SSH_KEY="${SSH_KEY:-$HOME/.ssh/sledge_wsl}"
-REMOTE_WIKI_DIR="/mnt/HC_Volume_105122334/hopswiki/wiki/"
-CONTAINER="hopswiki-web"
+WIKI_SRC="${1:-${WIKI_SRC:-$HOME/Obsidian/Hopswiki/Hopswiki}}"
+WIKI_SRC="${WIKI_SRC%/}/"  # trailing slash: copy the contents, not the folder
+SERVER="${SERVER:-ubuntu@hopsakee.top}"
+SSH_KEY="${SSH_KEY:-$CONF_DIR/id_ed25519}"
+SSH_PORT="${SSH_PORT:-22}"
+KEYCHAIN="${KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
+COUNT_FILE="$CONF_DIR/last-count"
 
-if [ ! -d "$WIKI_SRC" ]; then
-  echo "sync-wiki: source directory $WIKI_SRC does not exist, aborting" >&2
-  exit 2
+SSH_CMD="/usr/bin/ssh -p $SSH_PORT -i $SSH_KEY -o IdentitiesOnly=yes -o UseKeychain=yes \
+-o AddKeysToAgent=no -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+-o StrictHostKeyChecking=yes -o UserKnownHostsFile=$CONF_DIR/known_hosts"
+
+log() { printf '%s sync-wiki: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+
+notify() {
+  local topic server curl_config
+  /usr/bin/osascript -e 'on run a' -e 'display notification (item 1 of a) with title "Hopswiki"' \
+    -e 'end run' "$1" >/dev/null 2>&1
+  if [ -z "$NOTIFY_DIR" ] || [ ! -s "$NOTIFY_DIR/ntfy-topic" ]; then
+    log "no phone notification: ntfy is not configured"; return
+  fi
+  topic="$(tr -d '\n' < "$NOTIFY_DIR/ntfy-topic")"
+  server="https://ntfy.sh"
+  [ -s "$NOTIFY_DIR/ntfy-server" ] && server="$(tr -d '\n' < "$NOTIFY_DIR/ntfy-server")"
+  # The topic is a secret: pass it on stdin so it never shows up in `ps`.
+  curl_config="url = \"$server/$topic\""
+  [ -s "$NOTIFY_DIR/ntfy-token" ] && curl_config="$curl_config
+header = \"Authorization: Bearer $(tr -d '\n' < "$NOTIFY_DIR/ntfy-token")\""
+  if printf '%s\n' "$curl_config" | /usr/bin/curl -fsS --max-time 20 -K - \
+      -H 'Title: Hopswiki' --data-raw "$1" >/dev/null 2>&1; then
+    log "phone notification sent"
+  else
+    log "phone notification FAILED"
+  fi
+}
+
+fail() {  # exit code, log line, message for the user
+  log "$2"
+  notify "$3"
+  exit "$1"
+}
+
+[ -d "$WIKI_SRC" ] || fail 2 "source $WIKI_SRC does not exist" \
+  "Wiki niet bijgewerkt: de bronmap is niet gevonden."
+
+count="$(find "$WIKI_SRC" -type f -name '*.md' | wc -l | tr -d ' ')"
+last="$(cat "$COUNT_FILE" 2>/dev/null)"
+case "$last" in ''|*[!0-9]*) last=0 ;; esac
+# rsync --delete mirrors losses too, so a half-empty source must not get through.
+if [ "$count" -eq 0 ] || [ $((count * 10)) -lt $((last * 9)) ]; then
+  fail 2 "refusing: $count pages now, $last at the last sync (delete $COUNT_FILE if this is right)" \
+    "Wiki niet bijgewerkt: de vault heeft opeens veel minder pagina's ($count, was $last)."
 fi
 
-PAGE_COUNT="$(find "$WIKI_SRC" -type f -name '*.md' 2>/dev/null | wc -l)"
-if [ "$PAGE_COUNT" -eq 0 ]; then
-  echo "sync-wiki: $WIKI_SRC contains zero .md files — refusing to rsync --delete against what looks like an empty or wrong source" >&2
-  exit 2
+# Time-limited: in a GUI session this can open a password dialog and wait.
+if ! /usr/bin/perl -e 'alarm 15; exec @ARGV' /usr/bin/security show-keychain-info "$KEYCHAIN" \
+    </dev/null >/dev/null 2>&1; then
+  fail 3 "Keychain is locked; run: security unlock-keychain $KEYCHAIN" \
+    "Wiki niet bijgewerkt: de Sleutelhanger is op slot. Voer op de Mac uit: security unlock-keychain ~/Library/Keychains/login.keychain-db"
 fi
 
-echo "sync-wiki: rsyncing $WIKI_SRC ($PAGE_COUNT pages) -> $SERVER:$REMOTE_WIKI_DIR"
-if ! rsync -az --delete \
-  --exclude='.obsidian/' \
-  -e "ssh -i $SSH_KEY" \
-  "$WIKI_SRC" "$SERVER:$REMOTE_WIKI_DIR"; then
-  echo "sync-wiki: rsync FAILED — not calling /_reload against stale-or-partial content" >&2
-  exit 1
-fi
+log "syncing $count pages from $WIKI_SRC"
+# The gate fixes the target folder and only accepts exactly these flags.
+/usr/bin/rsync -rtz --delete --exclude='.obsidian/' --exclude='.DS_Store' \
+  -e "$SSH_CMD" "$WIKI_SRC" "$SERVER:." \
+  || fail 4 "rsync failed, reload skipped" "Wiki niet bijgewerkt: het kopiëren naar de server is mislukt."
 
-echo "sync-wiki: rsync ok, triggering /_reload inside the container"
-REMOTE_PY='
-import sys, urllib.request, urllib.error, pathlib
-token = pathlib.Path("/run/secrets/reload_token").read_text().strip()
-req = urllib.request.Request(
-    "http://127.0.0.1:8080/_reload",
-    method="POST",
-    headers={"X-Reload-Token": token},
-)
-try:
-    with urllib.request.urlopen(req, timeout=30) as r:
-        print(r.status, r.read().decode())
-except urllib.error.HTTPError as e:
-    print(e.code, e.read().decode())
-    sys.exit(1)
-'
-if ! ssh -i "$SSH_KEY" "$SERVER" \
-  "docker exec $CONTAINER uv run python3 -c '$REMOTE_PY'"; then
-  echo "sync-wiki: /_reload FAILED — see docker exec output above" >&2
-  exit 3
-fi
+$SSH_CMD "$SERVER" hopswiki-reload </dev/null \
+  || fail 5 "reload failed" "Wiki gekopieerd, maar de webapp heeft hem niet opnieuw ingelezen."
 
-echo "sync-wiki: reload ok"
+echo "$count" > "$COUNT_FILE"
+log "done"
