@@ -30,6 +30,7 @@ theme instead of WDODelta theme.
 2. Page handlers read from the in-memory store — no disk I/O per request.
 3. `render_wiki_markdown()` turns `[[slug]]`, `[[folder/slug]]` and `[[slug|display]]` into links at render time. `WikiStore.resolve_slug()` decides what a link means; use it everywhere.
 4. `related_pages()` ranks the "Read next" suggestions.
+5. `app/search.py` ranks search results. Pages carry text prepared by `fold()` at load time; prepare queries the same way.
 
 ### Pages
 

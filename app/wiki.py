@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 
 import frontmatter
 
+from app.search import SearchResults, fold, search_pages
+
 WIKI_FOLDERS = ("entities", "concepts", "sources", "comparisons", "syntheses")
 
 # Written by sync-wiki.sh and sent along with the pages.
@@ -50,6 +52,16 @@ def _make_snippet(content: str, max_len: int = 200) -> str:
     return text[:max_len].rsplit(" ", 1)[0] + "…" if len(text) > max_len else text
 
 
+def _authors(meta: dict[str, object]) -> list[str]:
+    bibliography = meta.get("bibliography")
+    if not isinstance(bibliography, dict):
+        return []
+    authors = bibliography.get("authors") or []
+    if not isinstance(authors, list):
+        authors = [authors]
+    return [str(a) for a in (bibliography.get("author"), *authors) if a]
+
+
 @dataclass(slots=True)
 class WikiPage:
     slug: str
@@ -65,8 +77,10 @@ class WikiPage:
     outlinks: list[str] = field(default_factory=list)
     backlinks: list[str] = field(default_factory=list)
     _title_lower: str = ""
-    _content_lower: str = ""
-    _tags_lower: list[str] = field(default_factory=list)
+    # Prepared by app.search.fold(), so searching only has to compare text.
+    search_title: str = ""
+    search_meta: str = ""
+    search_body: str = ""
 
     @property
     def url(self) -> str:
@@ -158,13 +172,14 @@ class WikiStore:
         meta = post.metadata
         wiki_type = FOLDER_TO_TYPE.get(folder_name, folder_name)
         content = post.content
+        title = str(meta.get("title", slug.replace("-", " ").title()))
 
         outlinks = [m[0].strip() for m in WIKILINK_RE.findall(content)]
 
         return WikiPage(
             slug=slug,
             folder=folder_name,
-            title=meta.get("title", slug.replace("-", " ").title()),
+            title=title,
             type=wiki_type,
             created=str(meta.get("created", "")),
             updated=str(meta.get("updated", "")),
@@ -173,9 +188,10 @@ class WikiStore:
             content=content,
             snippet=_make_snippet(content),
             outlinks=outlinks,
-            _title_lower=meta.get("title", slug.replace("-", " ").title()).lower(),
-            _content_lower=content.lower(),
-            _tags_lower=[t.lower() for t in tags],
+            _title_lower=title.lower(),
+            search_title=fold(title),
+            search_meta=fold(" ".join([slug, *tags, *_authors(meta)])),
+            search_body=fold(content),
         )
 
     def _compute_backlinks(self, backlink_sets: dict[str, set[str]]) -> None:
@@ -234,14 +250,8 @@ class WikiStore:
     def pages_with_tag(self, tag: str) -> list[WikiPage]:
         return self._tag_pages.get(tag, [])
 
-    def search(self, query: str) -> list[WikiPage]:
-        q = query.lower()
-        return [
-            p for p in self._all_pages
-            if q in p._title_lower
-            or q in p._content_lower
-            or any(q in t for t in p._tags_lower)
-        ]
+    def search(self, query: str) -> SearchResults:
+        return search_pages(query, self._all_pages)
 
     def resolve_slug(self, slug: str) -> tuple[str, str] | None:
         """Find the page a wikilink means, as (folder, slug).

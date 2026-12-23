@@ -29,9 +29,13 @@ def register(app: FastHTML, store: WikiStore, settings: Settings) -> None:
         if len(query) < _MIN_LENGTH:
             results = [P("Type at least two letters in the search field above.")]
         else:
-            window = paginate(store.search(query), page_number(request.query_params.get("page")))
+            found = store.search(query)
+            window = paginate(found.pages, page_number(request.query_params.get("page")))
+            summary = window.summary("results")
+            if window.items and not found.complete:
+                summary = "No page has all these words. These come closest."
             results = [
-                P(window.summary("results"), cls="count"),
+                P(summary, cls="count"),
                 Ul(*(_result(p) for p in window.items), cls="results") if window.items
                 else P("Nothing found. Try fewer or shorter words."),
                 pagination_controls(
