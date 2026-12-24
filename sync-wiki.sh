@@ -6,14 +6,15 @@
 #
 # Uses a dedicated SSH key that can do exactly two things on the server: write
 # in the wiki folder and trigger the reload (deploy/sync/server-gate.sh). The
-# key is encrypted; macOS ssh reads its passphrase from the login Keychain. A
-# locked Keychain means no sync, so that case gets its own warning.
+# key is encrypted; askpass.sh reads its passphrase from the login Keychain. That
+# works with a locked screen, but not with a locked Keychain, so that case gets
+# its own warning.
 #
 # Machine-specific settings live in ~/.config/hopswiki-sync/config, not here:
 #   NOTIFY_DIR=...   folder with ntfy-topic (and optional ntfy-server/ntfy-token)
 #   LIBRARY_DIR=...  the Library, for the list of waiting documents and the covers
 #
-# Exit: 0 ok, 2 bad source, 3 Keychain locked, 4 rsync failed, 5 reload failed.
+# Exit: 0 ok, 2 bad source, 3 no passphrase, 4 rsync failed, 5 reload failed.
 set -uo pipefail
 
 CONF_DIR="${HOPSWIKI_SYNC_DIR:-$HOME/.config/hopswiki-sync}"
@@ -28,14 +29,15 @@ WIKI_SRC="${WIKI_SRC%/}/"  # trailing slash: copy the contents, not the folder
 SERVER="${SERVER:-ubuntu@hopsakee.top}"
 SSH_KEY="${SSH_KEY:-$CONF_DIR/id_ed25519}"
 SSH_PORT="${SSH_PORT:-22}"
-KEYCHAIN="${KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
+export KEYCHAIN="${KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
+export SSH_ASKPASS="$HERE/askpass.sh" SSH_ASKPASS_REQUIRE=force
 COUNT_FILE="$CONF_DIR/last-count"
 STAMP_FILE="$CONF_DIR/.last-sync"  # the web app shows this time
 LIBRARY_FILE="$CONF_DIR/.library.json"  # and this list
 COVERS_DIR="$CONF_DIR/.covers"  # and these covers
 
-SSH_CMD="/usr/bin/ssh -p $SSH_PORT -i $SSH_KEY -o IdentitiesOnly=yes -o UseKeychain=yes \
--o AddKeysToAgent=no -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+SSH_CMD="/usr/bin/ssh -p $SSH_PORT -i $SSH_KEY -o IdentitiesOnly=yes -o UseKeychain=no \
+-o AddKeysToAgent=no -o IdentityAgent=none -o PreferredAuthentications=publickey -o ConnectTimeout=20 -o ServerAliveInterval=15 \
 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$CONF_DIR/known_hosts"
 
 log() { printf '%s sync-wiki: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
@@ -88,11 +90,9 @@ if [ "$count" -eq 0 ] || [ $((count * 10)) -lt $((last * 9)) ]; then
     "Wiki niet bijgewerkt: de vault heeft opeens veel minder pagina's ($count, was $last)."
 fi
 
-# Time-limited: in a GUI session this can open a password dialog and wait.
-if ! /usr/bin/perl -e 'alarm 15; exec @ARGV' /usr/bin/security show-keychain-info "$KEYCHAIN" \
-    </dev/null >/dev/null 2>&1; then
-  fail 3 "Keychain is locked; run: security unlock-keychain $KEYCHAIN" \
-    "Wiki niet bijgewerkt: de Sleutelhanger is op slot. Voer op de Mac uit: security unlock-keychain ~/Library/Keychains/login.keychain-db"
+if [ -z "$("$HERE/askpass.sh" </dev/null 2>/dev/null)" ]; then
+  fail 3 "no passphrase from the Keychain; run: security unlock-keychain $KEYCHAIN" \
+    "Wiki niet bijgewerkt: het wachtwoord van de sleutel is niet te lezen, waarschijnlijk is de Sleutelhanger op slot. Voer op de Mac uit: security unlock-keychain ~/Library/Keychains/login.keychain-db"
 fi
 
 log "syncing $count pages from $WIKI_SRC"
