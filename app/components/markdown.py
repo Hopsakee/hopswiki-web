@@ -41,7 +41,7 @@ class Rendered:
 def _wikilink(state: StateInline, silent: bool) -> bool:
     embed = _EMBED.match(state.src, state.pos)
     if embed:
-        # Cover images live in the Library, which is not on the server.
+        # Only covers are embedded, and app/components/cover.py shows those.
         state.pos = embed.end()
         return True
     m = WIKILINK_RE.match(state.src, state.pos)

@@ -11,7 +11,7 @@
 #
 # Machine-specific settings live in ~/.config/hopswiki-sync/config, not here:
 #   NOTIFY_DIR=...   folder with ntfy-topic (and optional ntfy-server/ntfy-token)
-#   LIBRARY_DIR=...  the Library, for the list of waiting documents
+#   LIBRARY_DIR=...  the Library, for the list of waiting documents and the covers
 #
 # Exit: 0 ok, 2 bad source, 3 Keychain locked, 4 rsync failed, 5 reload failed.
 set -uo pipefail
@@ -32,6 +32,7 @@ KEYCHAIN="${KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
 COUNT_FILE="$CONF_DIR/last-count"
 STAMP_FILE="$CONF_DIR/.last-sync"  # the web app shows this time
 LIBRARY_FILE="$CONF_DIR/.library.json"  # and this list
+COVERS_DIR="$CONF_DIR/.covers"  # and these covers
 
 SSH_CMD="/usr/bin/ssh -p $SSH_PORT -i $SSH_KEY -o IdentitiesOnly=yes -o UseKeychain=yes \
 -o AddKeysToAgent=no -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 \
@@ -97,16 +98,23 @@ fi
 log "syncing $count pages from $WIKI_SRC"
 date '+%Y-%m-%dT%H:%M:%S%z' > "$STAMP_FILE"
 
-# Never blocks the sync: without a new list the previous one goes along, and the
-# web app shows how old it is. Runs from /, because Python must not start inside
-# the Library: anything placed there could then be run as code.
-if ! (cd / && /usr/bin/perl -e 'alarm 120; exec @ARGV' /usr/bin/python3 -I \
-    "$HERE/library-list.py" "$LIBRARY_DIR" "${WIKI_SRC}sources" "$LIBRARY_FILE" </dev/null); then
-  log "library list FAILED, keeping the previous one"
-  notify "De wiki wordt wel bijgewerkt, maar de lijst met wachtende documenten niet."
+# These never block the sync: what cannot be made new goes along as it was last
+# time. Both run from /, because Python must not start inside the Library:
+# anything placed there could then be run as code.
+from_library() {  # script, output
+  (cd / && /usr/bin/perl -e 'alarm 120; exec @ARGV' /usr/bin/python3 -I \
+    "$HERE/$1" "$LIBRARY_DIR" "${WIKI_SRC}sources" "$2" </dev/null)
+}
+missed=""
+from_library library-list.py "$LIBRARY_FILE" || missed="de lijst met wachtende documenten"
+from_library library-covers.py "$COVERS_DIR" || missed="${missed:+$missed en }de omslagen"
+if [ -n "$missed" ]; then
+  log "not updated: $missed"
+  notify "De wiki wordt wel bijgewerkt, maar niet: $missed."
 fi
 extras=("$STAMP_FILE")
 [ -s "$LIBRARY_FILE" ] && extras+=("$LIBRARY_FILE")
+[ -d "$COVERS_DIR" ] && extras+=("$COVERS_DIR")
 
 # The gate fixes the target folder and only accepts exactly these flags.
 /usr/bin/rsync -rtz --delete --exclude='.obsidian/' --exclude='.DS_Store' \

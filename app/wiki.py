@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 import frontmatter
 
+from app.covers import Cover, load_cover, prepare_covers
 from app.library import LibraryList, nice_kind, read_library_list
 from app.search import SearchResults, fold, search_pages
 
@@ -25,6 +26,7 @@ SYNC_STAMP = ".last-sync"
 # [[slug]], [[slug|text]] and, inside tables, [[slug\|text]]. Not ![[embeds]].
 WIKILINK_RE = re.compile(r"(?<!!)\[\[([^\]|\\]+)(?:\\?\|([^\]]+))?\]\]")
 EMBED_RE = re.compile(r"!\[\[[^\]]*\]\]")
+_COVER_RE = re.compile(r"!\[\[([^\]|\\]+_cover\.(?:jpe?g|png))", re.IGNORECASE)
 
 _HEADING_RE = re.compile(r"^#+\s+.*$", re.MULTILINE)
 
@@ -63,7 +65,7 @@ def _authors(meta: dict[str, object]) -> list[str]:
     authors = bibliography.get("authors") or []
     if not isinstance(authors, list):
         authors = [authors]
-    return [str(a) for a in (bibliography.get("author"), *authors) if a]
+    return list(dict.fromkeys(str(a) for a in (bibliography.get("author"), *authors) if a))
 
 
 @dataclass(slots=True)
@@ -81,6 +83,9 @@ class WikiPage:
     kind: str = ""  # book, podcast ...
     coverage: str = "unknown"  # full, partial or unknown: how much was read
     coverage_note: str = ""
+    full_title: str = ""  # as printed on the original
+    authors: list[str] = field(default_factory=list)
+    cover: Cover | None = None  # only books that have a usable one
     outlinks: list[str] = field(default_factory=list)
     backlinks: list[str] = field(default_factory=list)
     _title_lower: str = ""
@@ -140,6 +145,7 @@ class WikiStore:
         self._slug_to_folder.clear()
         self._slug_by_lower.clear()
         backlink_sets: dict[str, set[str]] = {}
+        prepare_covers(self.wiki_path)
 
         for folder_name in WIKI_FOLDERS:
             folder = self.wiki_path / folder_name
@@ -187,6 +193,11 @@ class WikiStore:
         coverage = _block(meta, "coverage")
         status = str(coverage.get("status", "")).lower()
 
+        kind = nice_kind(_block(meta, "bibliography").get("item_type"))
+        authors = _authors(meta)
+        # For other kinds the "cover" is just the first page of the text.
+        embedded = _COVER_RE.search(content) if kind == "book" else None
+
         outlinks = [m[0].strip() for m in WIKILINK_RE.findall(content)]
 
         return WikiPage(
@@ -200,13 +211,16 @@ class WikiStore:
             sources=meta.get("sources", []) or [],
             content=content,
             snippet=_make_snippet(content),
-            kind=nice_kind(_block(meta, "bibliography").get("item_type")),
+            kind=kind,
             coverage=status if status in ("full", "partial") else "unknown",
             coverage_note=str(coverage.get("reason") or ""),
+            full_title=str(_block(meta, "bibliography").get("full_title") or title),
+            authors=authors,
+            cover=load_cover(self.wiki_path, embedded[1]) if embedded else None,
             outlinks=outlinks,
             _title_lower=title.lower(),
             search_title=fold(title),
-            search_meta=fold(" ".join([slug, *tags, *_authors(meta)])),
+            search_meta=fold(" ".join([slug, *tags, *authors])),
             search_body=fold(content),
         )
 

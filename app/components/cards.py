@@ -5,8 +5,9 @@ from __future__ import annotations
 from datetime import date
 from urllib.parse import quote
 
-from fasthtml.common import A, Article, H3, P, Span
+from fasthtml.common import A, Article, Div, H3, P, Span
 
+from app.components.cover import cover
 from app.wiki import WikiPage
 
 
@@ -29,8 +30,9 @@ def tag_link(tag: str) -> A:
 
 def page_card(page: WikiPage) -> Article:
     return Article(
-        type_label(page),
-        H3(A(page.title, href=page.url)),
-        P(page.snippet) if page.snippet else None,
+        cover(page, thumb=True),
+        Div(type_label(page),
+            H3(A(page.title, href=page.url)),
+            P(page.snippet) if page.snippet else None),
         cls="card",
     )

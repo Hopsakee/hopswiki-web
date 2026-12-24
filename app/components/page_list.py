@@ -8,6 +8,7 @@ from fasthtml.common import A, Div, Li, P, Span, Ul
 from starlette.requests import Request
 
 from app.components.cards import nice_date, type_label
+from app.components.cover import cover
 from app.components.pagination import page_number, paginate, pagination_controls
 from app.components.sorting import Sorting, SortOption, date_key
 from app.components.tag_filter import chosen_tags, tag_filter, with_tags
@@ -33,6 +34,8 @@ def by_title(page: WikiPage) -> tuple[str, str]:
 
 def _row(page: WikiPage, show_type: bool) -> Li:
     return Li(
+        # A list of one type: for sources that means every row has a cover.
+        None if show_type else cover(page, thumb=True),
         A(page.title, href=page.url, data_preview=True),
         Span(type_label(page) if show_type else None,
              Span(nice_date(page.updated)) if page.updated else None,
