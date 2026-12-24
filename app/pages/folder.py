@@ -22,6 +22,7 @@ def register(app: FastHTML, store: WikiStore, settings: Settings) -> None:
         return render_page(
             request, folder.title(),
             Div(H1(folder.title()),
-                page_list(request, store.get_folder_pages(folder), show_type=False), cls="wide"),
+                page_list(request, store.get_folder_pages(folder), show_type=False,
+                          by_source_type=folder == "sources"), cls="wide"),
             default_dark=settings.dark_mode,
         )

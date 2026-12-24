@@ -11,13 +11,8 @@ from urllib.parse import quote
 
 from fasthtml.common import Div, Img, NotStr, Span
 
+from app.source_types import source_type
 from app.wiki import WikiPage
-
-_LOOKS = {
-    "book": "book", "booklet": "book", "podcast": "podcast", "YouTube": "video", "video": "video",
-    "research paper": "paper", "document": "document", "report": "document", "lecture notes": "document",
-}
-
 
 def _podcast(r: Random) -> str:
     bars = []
@@ -114,7 +109,9 @@ def cover(page: WikiPage, *, thumb: bool = False) -> Img | Div | None:
         return Img(src=f"/cover/{quote(page.slug, safe='')}?v={page.cover.version}", alt="",
                    width=page.cover.width, height=page.cover.height,
                    loading="lazy" if thumb else None, cls=f"cover{size}")
-    look = _LOOKS.get(page.kind, "article")
+    look = source_type(page.kind)
+    if look not in _PATTERNS:
+        look = "article"
     title, subtitle = cover_title(page.full_title)
     return Div(
         Div(NotStr(_pattern(look, page.slug)), cls="pattern"),
