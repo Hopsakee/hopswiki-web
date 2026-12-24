@@ -41,7 +41,7 @@ they said and how they relate.</p>
 
 <ol>
   <li><strong>Browse a folder</strong> — pick Sources / Concepts / Entities / Comparisons / Syntheses from the header.</li>
-  <li><strong>Search</strong> — from any page; press <code>/</code> to jump to the field. Words may be in any order and half typed. Matches in the title come first, then tags and authors, then the text.</li>
+  <li><strong>Search</strong> — from any page; press <code>/</code> to jump to the field. You can narrow the results down by tag. Words may be in any order and half typed. Matches in the title come first, then tags and authors, then the text.</li>
   <li><strong>Follow the links</strong> — point at a link for a preview. Below every page are related pages and the pages that link to it.</li>
   <li><strong>Library</strong> — which documents are in the wiki, how completely they were read, and which still wait.</li>
   <li><strong>Sort by links</strong> — the pages with the most inbound or outbound links are the connective tissue of the graph.</li>

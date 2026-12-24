@@ -266,8 +266,10 @@ class WikiStore:
     def pages_with_tag(self, tag: str) -> list[WikiPage]:
         return self._tag_pages.get(tag, [])
 
-    def search(self, query: str) -> SearchResults:
-        return search_pages(query, self._all_pages)
+    def search(self, query: str, tags: list[str] | None = None) -> SearchResults:
+        """Only looks at pages with all `tags`, so near matches have them too."""
+        wanted = set(tags or ())
+        return search_pages(query, [p for p in self._all_pages if wanted <= set(p.tags)])
 
     def resolve_slug(self, slug: str) -> tuple[str, str] | None:
         """Find the page a wikilink means, as (folder, slug).
