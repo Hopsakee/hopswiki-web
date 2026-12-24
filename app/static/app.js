@@ -79,13 +79,19 @@ if (results) {
   field.addEventListener("input", () => {
     clearTimeout(wait);
     wait = setTimeout(async () => {
-      const url = `/search?q=${encodeURIComponent(field.value.trim())}`, mine = ++latest;
+      // Chosen tags stay; the page number does not.
+      const params = new URLSearchParams([["q", field.value.trim()],
+        ...new URLSearchParams(location.search).getAll("tag").map((t) => ["tag", t])]);
+      const url = `/search?${params}`, mine = ++latest;
       try {
         const r = await fetch(url);
         if (!r.ok || r.redirected) return;
         const doc = new DOMParser().parseFromString(await r.text(), "text/html");
         if (mine !== latest) return;
+        const open = results.querySelector("details")?.open;
         results.replaceChildren(...doc.getElementById("results").childNodes);
+        const filter = results.querySelector("details");
+        if (filter && open) filter.open = true;
         document.title = doc.title;
         history.replaceState(null, "", url);
       } catch { /* offline: pressing Enter still searches */ }

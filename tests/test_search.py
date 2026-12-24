@@ -70,3 +70,21 @@ def test_nothing_found(search: Callable[[str], SearchResults], query: str) -> No
 def test_page_says_when_results_only_come_close(client: TestClient) -> None:
     assert "come closest" in client.get("/search?q=oolong+zzzz").text
     assert "come closest" not in client.get("/search?q=oolong").text
+
+
+def test_results_can_be_filtered_by_tags(client: TestClient) -> None:
+    html = client.get("/search?q=tea").text
+    assert 'href="/search?q=tea&amp;tag=area%2Fone"' in html
+    html = client.get("/search?q=tea&tag=area/one&tag=tea").text
+    assert "/wiki/sources/tea-book" in html and "/wiki/concepts/green-tea" not in html
+    assert "1 results" in html
+    assert 'href="/search?q=tea&amp;tag=tea"' in html  # removes area/one
+    # Pressing Enter in the header field keeps the tags.
+    header = html[html.index("<header"):html.index("</header>")]
+    assert header.count('type="hidden" name="tag"') == 2
+
+
+def test_no_results_with_a_tag_still_lets_you_remove_it(client: TestClient) -> None:
+    html = client.get("/search?q=tea&tag=nope").text
+    assert "Nothing found with these tags" in html and 'aria-label="Remove tag nope"' in html
+    assert 'name="tag"' not in client.get("/search?q=tea").text.split("</header>")[0]

@@ -25,6 +25,7 @@ correctness. Do not deploy it for anyone other than yourself.
 - **Backlinks + sources** — every page shows who links to it and what it is based on
 - **Library overview** — which documents are in the wiki, how completely they were read, and what still waits
 - **Reversible sorting** — every list by name, date or links, in both directions
+- **Filter by tag** — in every list and in the search results
 - **Ranked search** — titles first, then tags and authors, then body text; words in any order, the last one may be half typed
 - **Sort + tag filter** — by name, date or links; every view has its own URL
 - **Dark / light toggle** — preference persists across pages
@@ -104,7 +105,7 @@ hopswiki-web/
     ├── related.py           # Ranks related pages
     ├── reload.py            # POST /_reload
     ├── pages/               # home + all pages, folder, page, search, library, help
-    ├── components/          # layout, cards, markdown, page_list, pagination
+    ├── components/          # layout, cards, markdown, page_list, sorting, tag_filter, pagination
     └── static/              # app.css (theme) and app.js (extras)
 ```
 
