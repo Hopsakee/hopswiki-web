@@ -67,6 +67,10 @@ main { padding: 3rem 1.5rem 5rem; }
 .side.at-top .side-page { visibility: hidden; }
 .meta { display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; font-size: .85rem; color: var(--muted); }
 .reading h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); letter-spacing: -.01em; margin: .6rem 0 1.75rem; }
+.original { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .75rem; margin: -1rem 0 2rem; font-size: .85rem; }
+.file-name { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.file-name code { font: .95em/1.4 var(--mono); color: var(--body); overflow-wrap: anywhere; user-select: all; }
+.file-name .copy { flex: none; margin: 0; min-width: 4.6rem; }
 .type { font-weight: 600; color: var(--c); }
 .type-entity { --c: var(--entity); } .type-concept { --c: var(--concept); } .type-source { --c: var(--source); }
 .type-comparison { --c: var(--comparison); } .type-synthesis { --c: var(--synthesis); }
