@@ -100,13 +100,15 @@ bind mount stay invisible until one of those happens.
 reload. launchd runs it daily at 04:30 and at login on the Mac that holds the
 vault. `deploy/sync/install.sh` installs it as a copy in
 `~/.config/hopswiki-sync/`, so **re-run the installer after changing
-`sync-wiki.sh`, `library-list.py` or `library-covers.py`**. Log: `~/Library/Logs/hopswiki-sync/sync.log`.
+`sync-wiki.sh`, `askpass.sh`, `library-list.py` or `library-covers.py`**. Log: `~/Library/Logs/hopswiki-sync/sync.log`.
 
 - The SSH key is restricted to `deploy/sync/server-gate.sh`, installed on the
   server as `~/bin/hopswiki-sync-gate`. It matches the rsync command literally:
   changing rsync flags means updating the gate on the server too.
-- The key's passphrase lives in the macOS login Keychain. A locked Keychain, or
-  any other failure, sends an ntfy notification.
+- The key's passphrase lives in the macOS login Keychain, and only `askpass.sh`
+  knows that. Do not use `ssh-add --apple-use-keychain`: that store is closed
+  while the screen is locked. A locked Keychain, or any other failure, sends an
+  ntfy notification. `deploy/sync/new-key.sh` makes a new key.
 - `library-list.py` lists the Library documents without a wiki page. It must run
   on the Python 3.9 of macOS, standard library only, never from inside the
   Library. Its rules follow the Librarian's `UningestedBases.py`; change both
