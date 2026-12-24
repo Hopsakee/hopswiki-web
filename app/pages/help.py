@@ -40,7 +40,7 @@ they said and how they relate.</p>
 <h2>How to use it</h2>
 
 <ol>
-  <li><strong>Browse a folder</strong> — pick Sources / Concepts / Entities / Comparisons / Syntheses from the header.</li>
+  <li><strong>Browse a folder</strong> — pick Sources / Concepts / Entities / Comparisons / Syntheses from the header. Sources can be narrowed down to books, podcasts, videos and so on.</li>
   <li><strong>Search</strong> — from any page; press <code>/</code> to jump to the field. You can narrow the results down by type and tag. Words may be in any order and half typed. Matches in the title come first, then tags and authors, then the text.</li>
   <li><strong>Follow the links</strong> — point at a link for a preview. Below every page are related pages and the pages that link to it.</li>
   <li><strong>Library</strong> — which documents are in the wiki, how completely they were read, and which still wait.</li>
