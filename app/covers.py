@@ -72,13 +72,13 @@ def _make(path: Path, modified: int, size: int) -> Cover | None:
             image = image.convert("RGB")
         image.thumbnail(_SIZE)
         result = recolor(image)
-    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as e:
+        if result is None:
+            return None
+        out = io.BytesIO()
+        result.save(out, "WEBP", quality=78)
+    except Exception as e:  # damaged files raise all kinds; none may stop the wiki
         logger.warning("Unusable cover %s: %r", path, e)
         return None
-    if result is None:
-        return None
-    out = io.BytesIO()
-    result.save(out, "WEBP", quality=78)
     data = out.getvalue()
     return Cover(data, *result.size, version=hashlib.sha256(data).hexdigest()[:12])
 

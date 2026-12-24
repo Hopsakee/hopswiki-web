@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import os
 import re
+import struct
+import zlib
 from pathlib import Path
 
 import pytest
@@ -77,13 +80,21 @@ def test_a_changed_cover_gets_a_new_address(book: Path, make_client) -> None:
     assert shown(client, "/wiki/sources/my-book") not in (None, before)
 
 
-@pytest.mark.parametrize("problem", ["missing", "blank", "broken", "other format"])
+@pytest.mark.parametrize("problem", ["missing", "blank", "broken", "bad chunk", "other format"])
 def test_without_a_usable_cover_one_is_drawn(book: Path, make_client, problem: str) -> None:
     book.parent.mkdir()
     if problem == "blank":
         picture(book, ink=None)
     elif problem == "broken":
         book.write_bytes(b"\xff\xd8\xffnope")
+    elif problem == "bad chunk":
+        # A valid picture with an empty color profile behind it: Pillow fails on
+        # that with an error of its own kind, which must not stop the wiki.
+        out = io.BytesIO()
+        Image.effect_noise((300, 400), 90).save(out, "PNG")
+        data = out.getvalue()
+        chunk = struct.pack(">I", 0) + b"iCCP" + struct.pack(">I", zlib.crc32(b"iCCP"))
+        book.write_bytes(data[:-12] + chunk + data[-12:])
     elif problem == "other format":
         Image.new("RGB", (300, 400), "red").save(book, "GIF")
     client = make_client()
