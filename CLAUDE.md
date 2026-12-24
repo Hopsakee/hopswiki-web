@@ -30,7 +30,10 @@ theme instead of WDODelta theme.
 2. Page handlers read from the in-memory store — no disk I/O per request.
 3. `render_wiki_markdown()` turns `[[slug]]`, `[[folder/slug]]` and `[[slug|display]]` into links at render time. `WikiStore.resolve_slug()` decides what a link means; use it everywhere.
 4. `related_pages()` ranks the "Read next" suggestions.
-5. `app/search.py` ranks search results. Pages carry text prepared by `fold()` at load time; prepare queries the same way.
+5. `app/covers.py` recolors book covers at load time; `app/components/cover.py`
+   draws one for every other source, in SVG and CSS. Only books use their own
+   cover, and an unusable one (missing, broken, blank) gets a drawn one too.
+6. `app/search.py` ranks search results. Pages carry text prepared by `fold()` at load time; prepare queries the same way.
 
 ### Pages
 
@@ -66,12 +69,16 @@ Accent colors lifted from the UIDESIGNSTYLE named palette:
 | source badge (violet) | `#a285d1` | `rgb(162, 133, 209)` |
 | synthesis badge (sky) | `#6bbce6` | `rgb(107, 188, 230)` |
 
+Covers have their own colors, `--cover-*`, the same in both themes: dark blue is
+always the main color and one light color tells the type. `SCALE` in
+`app/covers.py` repeats three of them; a test checks that they match.
+
 No WDODelta brand colors anywhere — those are reserved for `pkw-web`.
 
 ## Conventions
 
 - **uv only** — never `pip`. Personal-script substrate is Python + uv.
-- **CSS variables for all colors** — never hardcode a hex outside the two theme blocks; reference `var(--*)`.
+- **CSS variables for all colors** — never hardcode a hex outside the two theme blocks and `:root`; reference `var(--*)`.
 - **Test both dark and light mode** after any visual change.
 - **Type hints** throughout.
 - **Pathlib** for file operations.
@@ -93,7 +100,7 @@ bind mount stay invisible until one of those happens.
 reload. launchd runs it daily at 04:30 and at login on the Mac that holds the
 vault. `deploy/sync/install.sh` installs it as a copy in
 `~/.config/hopswiki-sync/`, so **re-run the installer after changing
-`sync-wiki.sh` or `library-list.py`**. Log: `~/Library/Logs/hopswiki-sync/sync.log`.
+`sync-wiki.sh`, `library-list.py` or `library-covers.py`**. Log: `~/Library/Logs/hopswiki-sync/sync.log`.
 
 - The SSH key is restricted to `deploy/sync/server-gate.sh`, installed on the
   server as `~/bin/hopswiki-sync-gate`. It matches the rsync command literally:
@@ -105,6 +112,10 @@ vault. `deploy/sync/install.sh` installs it as a copy in
   Library. Its rules follow the Librarian's `UningestedBases.py`; change both
   together. Its output `.library.json` travels along for `/library`. If the
   script fails, the previous list is sent and a notification follows.
+- `library-covers.py` copies the covers in use to `.covers`, which travels along
+  too. Same rules: Python 3.9, standard library, never from inside the Library.
+  Others can write to the Library, so it follows no links and copies only real
+  JPEG and PNG files.
 - `.last-sync` travels along with the pages; the home page shows it and flags
   it after 36 hours.
 

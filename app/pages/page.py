@@ -11,6 +11,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse
 
 from app.components.cards import nice_date, page_card, tag_link, type_label
+from app.components.cover import cover
 from app.components.layout import render_page
 from app.components.markdown import Heading, render_wiki_markdown
 from app.config import Settings
@@ -76,6 +77,7 @@ def register(app: FastHTML, store: WikiStore, settings: Settings) -> None:
             request, page.title,
             Div(
                 _side(page, body.headings),
+                Div(cover(page), cls="page-cover") if page.type == "source" else None,
                 Article(
                     Div(type_label(page), Span(f"{_minutes(page)} min read"),
                         Span("Updated ", Time(nice_date(page.updated), datetime=page.updated)) if page.updated else None,

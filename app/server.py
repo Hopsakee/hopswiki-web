@@ -12,7 +12,7 @@ from starlette.staticfiles import StaticFiles
 from app import reload
 from app.components.layout import STATIC_DIR, render_page
 from app.config import Settings
-from app.pages import folder, help, home, library, page, search
+from app.pages import cover, folder, help, home, library, page, search
 from app.wiki import WikiStore
 
 
@@ -35,6 +35,6 @@ def create_app(settings: Settings, store: WikiStore) -> FastHTML:
         exception_handlers={404: not_found},
     )
     app.mount("/static", StaticFiles(directory=STATIC_DIR))
-    for module in (home, search, help, folder, page, reload, library):
+    for module in (home, search, help, folder, page, cover, reload, library):
         module.register(app, store, settings)
     return app

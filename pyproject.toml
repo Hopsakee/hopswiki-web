@@ -8,6 +8,7 @@ dependencies = [
     "python-dotenv>=1.0.1",
     "python-fasthtml>=0.15.9",
     "markdown-it-py[linkify]>=3.0",
+    "pillow>=12",
 ]
 
 [dependency-groups]

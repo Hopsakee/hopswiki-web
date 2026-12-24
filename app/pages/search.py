@@ -10,6 +10,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse
 
 from app.components.cards import nice_date, type_label
+from app.components.cover import cover
 from app.components.layout import render_page
 from app.components.pagination import page_number, paginate, pagination_controls
 from app.components.tag_filter import chosen_tags, tag_filter
@@ -21,9 +22,10 @@ _MIN_LENGTH = 2
 
 def _result(page: WikiPage) -> Li:
     return Li(
-        Span(type_label(page),
-             Span(f"Updated {nice_date(page.updated)}") if page.updated else None, cls="meta"),
-        A(page.title, href=page.url), P(page.snippet),
+        cover(page, thumb=True),
+        Div(Span(type_label(page),
+                 Span(f"Updated {nice_date(page.updated)}") if page.updated else None, cls="meta"),
+            A(page.title, href=page.url), P(page.snippet)),
     )
 
 
