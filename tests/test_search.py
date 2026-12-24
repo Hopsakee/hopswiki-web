@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -86,5 +87,21 @@ def test_results_can_be_filtered_by_tags(client: TestClient) -> None:
 
 def test_no_results_with_a_tag_still_lets_you_remove_it(client: TestClient) -> None:
     html = client.get("/search?q=tea&tag=nope").text
-    assert "Nothing found with these tags" in html and 'aria-label="Remove tag nope"' in html
+    assert "Nothing found with these filters" in html and 'aria-label="Remove tag nope"' in html
     assert 'name="tag"' not in client.get("/search?q=tea").text.split("</header>")[0]
+
+
+def test_results_can_be_filtered_by_type_and_tag_together(client: TestClient) -> None:
+    html = client.get("/search?q=tea&type=concepts&tag=tea").text
+    assert "/wiki/concepts/green-tea" in html and 'href="/wiki/sources/tea-book"' not in html
+    # Other types keep the tag; the counts do not depend on the chosen type.
+    assert 'href="/search?q=tea&amp;type=sources&amp;tag=tea"' in html
+    assert re.search(r'type=sources[^>]*>Sources\s*<span class="number">1<', html)
+    assert 'href="/search?q=tea&amp;type=concepts"' in html  # removes the tag
+    header = html[html.index("<header"):html.index("</header>")]
+    assert 'name="type" value="concepts"' in header
+
+
+def test_unknown_type_shows_everything(client: TestClient) -> None:
+    html = client.get("/search?q=tea&type=nonsense").text
+    assert 'href="/wiki/sources/tea-book"' in html and "nonsense" not in html

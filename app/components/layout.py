@@ -27,7 +27,7 @@ def asset(name: str) -> str:
 _CSS, _JS = asset("app.css"), asset("app.js")
 
 
-def _header(path: str, query: str, tags: list[str]) -> Header:
+def _header(path: str, query: str, keep: list[tuple[str, str]]) -> Header:
     def item(label: str, href: str) -> A:
         here = path == href or path.startswith(href + "/")
         return A(label, href=href, aria_current="page" if here else None)
@@ -38,7 +38,7 @@ def _header(path: str, query: str, tags: list[str]) -> Header:
             Label("Search the wiki", fr="q", cls="sr-only"),
             Input(id="q", name="q", type="search", value=query, autocomplete="off",
                   placeholder="Search the wiki"),
-            *(Input(type="hidden", name="tag", value=t) for t in tags),
+            *(Input(type="hidden", name=k, value=v) for k, v in keep),
             action="/search", role="search", cls="header-search",
         ),
         Nav(*(item(f.title(), f"/wiki/{f}") for f in WIKI_FOLDERS), item("All", "/pages"),
@@ -51,7 +51,8 @@ def _header(path: str, query: str, tags: list[str]) -> Header:
 
 
 def render_page(
-    request: Request, title: str, *content, query: str = "", tags: list[str] | None = None, status_code: int = 200,
+    request: Request, title: str, *content, query: str = "", 
+    search_filters: list[tuple[str, str]] | None = None, status_code: int = 200,
     default_dark: bool = True,
 ) -> HTMLResponse:
     theme = request.cookies.get("theme")
@@ -68,7 +69,7 @@ def render_page(
         ),
         Body(
             A("Skip to content", href="#main", cls="skip-link"),
-            _header(request.url.path, query, tags or []),
+            _header(request.url.path, query, search_filters or []),
             Main(*content, id="main"),
             Div(id="preview", role="tooltip", hidden=True),
         ),

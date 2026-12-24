@@ -79,9 +79,10 @@ if (results) {
   field.addEventListener("input", () => {
     clearTimeout(wait);
     wait = setTimeout(async () => {
-      // Chosen tags stay; the page number does not.
-      const params = new URLSearchParams([["q", field.value.trim()],
-        ...new URLSearchParams(location.search).getAll("tag").map((t) => ["tag", t])]);
+      // The chosen type and tags stay; the page number does not.
+      const params = new URLSearchParams(location.search);
+      params.set("q", field.value.trim());
+      params.delete("page");
       const url = `/search?${params}`, mine = ++latest;
       try {
         const r = await fetch(url);
