@@ -71,6 +71,23 @@ if (side) {
   mark();
 }
 
+// Copy the file name of the original.
+for (const button of document.querySelectorAll(".copy")) {
+  const name = button.previousElementSibling;
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(name.textContent);
+      button.textContent = "Copied";
+    } catch {
+      // Not allowed by the browser: select it, so it can be copied by hand.
+      getSelection().selectAllChildren(name);
+      button.textContent = "Selected";
+    }
+    setTimeout(() => { button.textContent = "Copy"; }, 2000);
+  });
+}
+
 // On the search page, results follow while typing.
 const results = document.getElementById("results");
 if (results) {

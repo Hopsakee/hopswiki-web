@@ -14,6 +14,7 @@ from app.components.cards import nice_date, page_card, tag_link, type_label
 from app.components.cover import cover
 from app.components.layout import render_page
 from app.components.markdown import Heading, render_wiki_markdown
+from app.components.original import original_line
 from app.config import Settings
 from app.related import related_pages
 from app.wiki import WikiPage, WikiStore
@@ -83,6 +84,7 @@ def register(app: FastHTML, store: WikiStore, settings: Settings) -> None:
                         Span("Updated ", Time(nice_date(page.updated), datetime=page.updated)) if page.updated else None,
                         cls="meta"),
                     H1(page.title),
+                    original_line(page),
                     Div(NotStr(body.html), cls="prose"),
                     Div(*(tag_link(t) for t in page.tags), cls="tags") if page.tags else None,
                     cls="reading",

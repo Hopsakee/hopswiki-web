@@ -44,6 +44,7 @@ they said and how they relate.</p>
   <li><strong>Search</strong> — from any page; press <code>/</code> to jump to the field. You can narrow the results down by type and tag. Words may be in any order and half typed. Matches in the title come first, then tags and authors, then the text.</li>
   <li><strong>Follow the links</strong> — point at a link for a preview. Below every page are related pages and the pages that link to it.</li>
   <li><strong>Library</strong> — which documents are in the wiki, how completely they were read, and which still wait.</li>
+  <li><strong>Open the original</strong> — copy the file name below the title of a source and search for it in the Library. Podcasts and videos only have a text file.</li>
   <li><strong>Covers</strong> — every source has one. The light color tells the type: cream for books, orange for podcasts, light blue for videos, yellow for everything else.</li>
   <li><strong>Sort by links</strong> — the pages with the most inbound or outbound links are the connective tissue of the graph.</li>
 </ol>
